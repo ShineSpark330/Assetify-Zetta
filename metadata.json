@@ -1,0 +1,8 @@
+{
+  "name": "Assetify Zetta",
+  "description": "Customizable Picrew-style dress up game with custom image imports, positioning, scaling, rotation, inward/outward eye spacing, color tinting, developer asset studio mode, and personal creations gallery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
