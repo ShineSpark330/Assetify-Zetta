@@ -72,6 +72,12 @@ const FAQ_DATA: FAQItem[] = [
       'Switch to "Developer Studio" in the top navigation menu, then navigate to "Layers & Z-Index". Use the UP/DOWN arrows to rearrange layer order (e.g. place rear hair behind the body or glasses above hair).',
   },
   {
+    category: 'Developer',
+    question: 'Who created Assetify Zetta and where can I follow for updates?',
+    answer:
+      'Assetify Zetta is developed and illustrated by ShineSpark. You can visit the official YouTube channel at https://m.youtube.com/c/ShineSpark330 or tap the YouTube / Socials icon in the top navigation bar to access developer links and tutorials!',
+  },
+  {
     category: 'Export',
     question: 'Where are my saved avatars stored?',
     answer:

@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AssetItem, PartCategory } from '../../types';
-import { getItemBoundingBox } from '../../utils/imageUtils';
+import { getItemBoundingBox, normalizeSvgContent, extractDataUrlFromContent } from '../../utils/imageUtils';
+import { CodePartsSplitter } from './CodePartsSplitter';
 import { Trash2, Upload, Code, Check, Eye, EyeOff, Image as ImageIcon, AlertTriangle } from 'lucide-react';
 
 interface ItemInventoryCardProps {
@@ -34,7 +35,8 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
   // Helper to replace VAR_COLOR placeholder
   const prepareSvg = (svgStr?: string) => {
     if (!svgStr || !svgStr.trim()) return '';
-    return svgStr.replace(/VAR_COLOR/g, previewColor);
+    const normalized = normalizeSvgContent(svgStr);
+    return normalized.replace(/VAR_COLOR/g, previewColor);
   };
 
   // Helper to construct merged thumbnail SVG for paired items
@@ -107,23 +109,20 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
       );
     }
 
-    const trimmed = svgContent.trim();
-    if (trimmed.startsWith('<image') || trimmed.startsWith('data:image') || trimmed.startsWith('http')) {
-      const srcMatch = trimmed.match(/href="([^"]+)"/i);
-      const src = srcMatch ? srcMatch[1] : (trimmed.startsWith('data:') || trimmed.startsWith('http') ? trimmed : '');
-      if (src) {
-        return (
-          <div className="w-12 h-12 rounded-lg bg-slate-950 border border-slate-700 p-1 flex items-center justify-center overflow-hidden">
-            <img src={src} alt="Preview" className="max-w-full max-h-full object-contain" />
-          </div>
-        );
-      }
+    const dataUrl = extractDataUrlFromContent(svgContent);
+    if (dataUrl) {
+      return (
+        <div className="w-12 h-12 rounded-lg bg-slate-950 border border-slate-700 p-1 flex items-center justify-center overflow-hidden">
+          <img src={dataUrl} alt="Preview" className="max-w-full max-h-full object-contain" />
+        </div>
+      );
     }
 
+    const normalized = normalizeSvgContent(svgContent);
     return (
       <div
         className="w-12 h-12 rounded-lg bg-slate-950 border border-slate-700 p-1 flex items-center justify-center [&_svg]:max-w-full [&_svg]:max-h-full overflow-hidden"
-        dangerouslySetInnerHTML={{ __html: prepareSvg(svgContent) }}
+        dangerouslySetInnerHTML={{ __html: prepareSvg(normalized) }}
       />
     );
   };
@@ -140,7 +139,8 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
       reader.onload = (event) => {
         const result = event.target?.result as string;
         if (!result) return;
-        applyLayerContent(result, targetLayer);
+        const formatted = `${file.name}|${result.trim()}`;
+        applyLayerContent(formatted, targetLayer, file.name);
       };
       reader.readAsText(file);
     } else {
@@ -149,21 +149,29 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
         const srcDataUrl = event.target?.result as string;
         if (!srcDataUrl) return;
 
-        const bbox = getItemBoundingBox(item, category.id, targetLayer === 'single' ? undefined : targetLayer);
-        const imageSvgTag = `<image href="${srcDataUrl}" x="${bbox.x}" y="${bbox.y}" width="${bbox.width}" height="${bbox.height}" preserveAspectRatio="xMidYMid meet"/>`;
-        applyLayerContent(imageSvgTag, targetLayer);
+        // Extract raw base64 data to produce exact "filename.jpg|/9j/..." format
+        const base64Data = srcDataUrl.includes(';base64,')
+          ? srcDataUrl.split(';base64,')[1]
+          : srcDataUrl;
+
+        const formatted = `${file.name}|${base64Data}`;
+        applyLayerContent(formatted, targetLayer, file.name);
       };
       reader.readAsDataURL(file);
     }
   };
 
-  const applyLayerContent = (content: string, targetLayer: 'right' | 'left' | 'single') => {
+  const applyLayerContent = (content: string, targetLayer: 'right' | 'left' | 'single', fileName?: string) => {
+    const cleanFileName = fileName ? fileName.replace(/\.[^/.]+$/, '') : undefined;
+    const shouldUpdateName = cleanFileName && (!item.name || item.name === 'New Item' || /^Item\s+\d+$/i.test(item.name) || item.name.startsWith('New '));
+    const newName = shouldUpdateName ? cleanFileName : item.name;
+
     if (targetLayer === 'right') {
-      onUpdateItem({ ...item, rightImageSvg: content });
+      onUpdateItem({ ...item, name: newName, rightImageSvg: content });
     } else if (targetLayer === 'left') {
-      onUpdateItem({ ...item, leftImageSvg: content });
+      onUpdateItem({ ...item, name: newName, leftImageSvg: content });
     } else {
-      onUpdateItem({ ...item, imageSvg: content });
+      onUpdateItem({ ...item, name: newName, imageSvg: content });
     }
   };
 
@@ -373,13 +381,13 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
         </div>
       </div>
 
-      {/* Expandable SVG Code Editor Textarea */}
+      {/* Expandable SVG Code Editor & Parts Splitter */}
       {editingLayer && (
-        <div className="bg-slate-950 p-3 border-t border-slate-800 space-y-2">
+        <div className="bg-slate-950 p-3 sm:p-4 border-t border-slate-800 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
               <Code className="w-3.5 h-3.5" />
-              Editing Raw SVG Code for:{' '}
+              Editing Raw Code for:{' '}
               {editingLayer === 'right'
                 ? 'Right Layer'
                 : editingLayer === 'left'
@@ -388,13 +396,14 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
             </span>
             <button
               onClick={() => setEditingLayer(null)}
-              className="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded-md font-bold"
+              className="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg font-bold transition-all border border-slate-700"
             >
               Close Editor
             </button>
           </div>
 
-          <textarea
+          {/* Split into parts (700KB max each) component */}
+          <CodePartsSplitter
             value={
               editingLayer === 'right'
                 ? item.rightImageSvg || ''
@@ -402,8 +411,7 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
                 ? item.leftImageSvg || ''
                 : item.imageSvg || ''
             }
-            onChange={(e) => {
-              const val = e.target.value;
+            onChange={(val) => {
               if (editingLayer === 'right') {
                 onUpdateItem({ ...item, rightImageSvg: val });
               } else if (editingLayer === 'left') {
@@ -412,12 +420,26 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
                 onUpdateItem({ ...item, imageSvg: val });
               }
             }}
-            placeholder="<svg viewBox='0 0 400 400'>...</svg>"
-            rows={4}
-            className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 font-mono text-[11px] text-amber-200 focus:outline-none focus:border-amber-500"
+            title={
+              editingLayer === 'right'
+                ? 'Right Layer Code'
+                : editingLayer === 'left'
+                ? 'Left Layer Code'
+                : 'Main Layer Code'
+            }
+            filename={
+              (editingLayer === 'right'
+                ? item.rightImageSvg?.split('|')[0]
+                : editingLayer === 'left'
+                ? item.leftImageSvg?.split('|')[0]
+                : item.imageSvg?.split('|')[0]) ||
+              `${item.name || 'item'}_${editingLayer}.jpg`
+            }
+            placeholder="<svg viewBox='0 0 400 400'>...</svg> or Screenshot_20260817.jpg|/9j/..."
           />
+
           <p className="text-[10px] text-slate-500 font-mono">
-            Tip: Use <code className="text-amber-400 font-bold">VAR_COLOR</code> as the fill or stroke attribute value to automatically connect to palette swatches.
+            Tip: Supports SVG markup (<code className="text-amber-400 font-bold">&lt;path&gt;</code>, <code className="text-amber-400 font-bold">&lt;g&gt;</code>) and image base64 (<code className="text-amber-400 font-bold">filename.jpg|/9j/...</code>). Use <code className="text-amber-400 font-bold">VAR_COLOR</code> for palette colors.
           </p>
         </div>
       )}

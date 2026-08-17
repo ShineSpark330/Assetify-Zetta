@@ -2,9 +2,9 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { CharacterState } from '../types';
 
 const MAX_HISTORY_STEPS = 50;
-// Trigger history restoration checkpoint after 5-10 changes (default: 8) or 1000ms delay of inactivity
-const BATCH_CHANGE_THRESHOLD = 8;
-const DEBOUNCE_DELAY_MS = 1000;
+// Trigger history restoration checkpoint after 2500ms delay of inactivity or extended continuous changes (25 changes)
+const BATCH_CHANGE_THRESHOLD = 25;
+const DEBOUNCE_DELAY_MS = 2500;
 
 export interface SetCharacterStateOptions {
   discrete?: boolean; // Force an immediate standalone history checkpoint (e.g. Randomize, Reset, Load)

@@ -337,26 +337,12 @@ export function App() {
         const newItemId = `upload-${Date.now()}`;
         const isPaired = activeCategory?.partType === 'paired';
 
-        let imageSvg = `<image href="${finalUrl}" x="100" y="150" width="200" height="200" preserveAspectRatio="xMidYMid meet"/>`;
-        let leftImageSvg: string | undefined = undefined;
-        let rightImageSvg: string | undefined = undefined;
+        const base64Data = finalUrl.includes(';base64,') ? finalUrl.split(';base64,')[1] : finalUrl;
+        const formattedCode = `${file.name}|${base64Data}`;
 
-        if (activeCategoryId === 'background') {
-          imageSvg = `<image href="${finalUrl}" x="-100" y="0" width="600" height="400" preserveAspectRatio="xMidYMid slice"/>`;
-        } else if (['mouth', 'nose'].includes(activeCategoryId)) {
-          imageSvg = `<image href="${finalUrl}" x="175" y="225" width="50" height="50" preserveAspectRatio="xMidYMid meet"/>`;
-        } else if (['hair_front', 'hair_back', 'horns'].includes(activeCategoryId)) {
-          imageSvg = `<image href="${finalUrl}" x="100" y="100" width="200" height="180" preserveAspectRatio="xMidYMid meet"/>`;
-        } else if (['body', 'skin', 'skintone'].includes(activeCategoryId)) {
-          imageSvg = `<image href="${finalUrl}" x="50" y="50" width="300" height="400" preserveAspectRatio="xMidYMid meet"/>`;
-        } else if (['ears', 'eyes', 'iris', 'eyebrows'].includes(activeCategoryId)) {
-          imageSvg = `<image href="${finalUrl}" x="120" y="160" width="160" height="120" preserveAspectRatio="xMidYMid meet"/>`;
-        }
-
-        if (isPaired) {
-          leftImageSvg = `<image href="${finalUrl}" x="140" y="180" width="50" height="50" preserveAspectRatio="xMidYMid meet"/>`;
-          rightImageSvg = `<image href="${finalUrl}" x="210" y="180" width="50" height="50" preserveAspectRatio="xMidYMid meet"/>`;
-        }
+        const imageSvg = formattedCode;
+        const leftImageSvg = isPaired ? formattedCode : undefined;
+        const rightImageSvg = isPaired ? formattedCode : undefined;
 
         const newItem: AssetItem = {
           id: newItemId,

@@ -1,5 +1,6 @@
 import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption } from '../types';
 import { DEFAULT_COLORS } from '../data/defaultPreset';
+import { GifWriter } from 'omggif';
 
 /**
  * Converts a hex color string to RGB object.
@@ -57,12 +58,137 @@ export function getCategoryPalette(preset: PicrewMakerPreset, categoryId: string
 }
 
 /**
+ * Extracts data URL or base64 data URL from formatted string (e.g. "filename.jpg|/9j/..." or "<image href='...'>")
+ */
+export function extractDataUrlFromContent(rawContent?: string): string | null {
+  if (!rawContent || !rawContent.trim()) return null;
+  let trimmed = rawContent.trim();
+
+  // If starts with comment <!-- ... -->
+  if (trimmed.startsWith('<!--')) {
+    const commentEnd = trimmed.indexOf('-->');
+    if (commentEnd !== -1) {
+      trimmed = trimmed.slice(commentEnd + 3).trim();
+    }
+  }
+
+  // If formatted as "filename.ext|payload"
+  let fileName = '';
+  if (trimmed.includes('|')) {
+    const pipeIndex = trimmed.indexOf('|');
+    fileName = trimmed.slice(0, pipeIndex).trim();
+    trimmed = trimmed.slice(pipeIndex + 1).trim();
+  }
+
+  // If starts with <image href="...">
+  if (trimmed.includes('<image')) {
+    const hrefMatch = trimmed.match(/href=["']([^"']+)["']/i);
+    if (hrefMatch) return hrefMatch[1];
+  }
+
+  // If direct data URL
+  if (trimmed.startsWith('data:image/')) {
+    return trimmed;
+  }
+
+  // If raw base64 string, infer mime type from magic bytes or filename
+  let mime = 'image/png';
+  if (trimmed.startsWith('/9j/')) {
+    mime = 'image/jpeg';
+  } else if (trimmed.startsWith('iVBORw0KGgo')) {
+    mime = 'image/png';
+  } else if (trimmed.startsWith('R0lGOD')) {
+    mime = 'image/gif';
+  } else if (trimmed.startsWith('UklGR')) {
+    mime = 'image/webp';
+  } else if (trimmed.startsWith('PHN2Zw')) {
+    mime = 'image/svg+xml';
+  } else if (fileName) {
+    const ext = fileName.toLowerCase().split('.').pop();
+    if (ext === 'jpg' || ext === 'jpeg') mime = 'image/jpeg';
+    else if (ext === 'png') mime = 'image/png';
+    else if (ext === 'gif') mime = 'image/gif';
+    else if (ext === 'webp') mime = 'image/webp';
+    else if (ext === 'svg') mime = 'image/svg+xml';
+  }
+
+  // Check if it's base64 data
+  if (/^[A-Za-z0-9+/=\s]{20,}$/.test(trimmed)) {
+    return `data:${mime};base64,${trimmed.replace(/\s+/g, '')}`;
+  }
+
+  return null;
+}
+
+/**
+ * Normalizes SVG, raster/base64, or filename|base64 content so it renders reliably.
+ * Supports:
+ * - filename.jpg|/9j/4AAQ... (Exact Picrew Studio custom format)
+ * - Standard SVG markup (<svg>, <g>, <path>, <image>, etc.)
+ * - Comments at start: <!-- filename.jpg -->
+ * - Raw data URLs and raw base64 strings
+ */
+export function normalizeSvgContent(
+  rawContent: string,
+  defaultBBox: { x: number; y: number; width: number; height: number } = { x: 50, y: 50, width: 300, height: 400 }
+): string {
+  if (!rawContent || !rawContent.trim()) return '';
+
+  let trimmed = rawContent.trim();
+
+  // Extract filename if format is "filename|payload" or "filename\npayload"
+  let payload = trimmed;
+
+  if (payload.includes('|')) {
+    const pipeIndex = payload.indexOf('|');
+    payload = payload.slice(pipeIndex + 1).trim();
+  } else if (payload.includes('\n') && !payload.startsWith('<') && !payload.startsWith('<!--')) {
+    const lines = payload.split('\n');
+    const firstLine = lines[0].trim();
+    if (/\.(jpg|jpeg|png|gif|webp|svg)$/i.test(firstLine) || firstLine.startsWith('Screenshot_') || firstLine.startsWith('upload-')) {
+      payload = lines.slice(1).join('\n').trim();
+    }
+  }
+
+  // Remove XML comments if any
+  if (payload.startsWith('<!--')) {
+    const commentEnd = payload.indexOf('-->');
+    if (commentEnd !== -1) {
+      payload = payload.slice(commentEnd + 3).trim();
+    }
+  }
+
+  // If payload is already standard SVG XML markup
+  if (
+    payload.includes('<path') ||
+    payload.includes('<g') ||
+    payload.includes('<svg') ||
+    payload.includes('<circle') ||
+    payload.includes('<rect') ||
+    payload.includes('<polygon') ||
+    payload.includes('<ellipse') ||
+    payload.includes('<image')
+  ) {
+    return payload;
+  }
+
+  // If payload is data URL or raw base64 (e.g. from filename.jpg|/9j/...)
+  const dataUrl = extractDataUrlFromContent(rawContent);
+  if (dataUrl) {
+    return `<image href="${dataUrl}" x="${defaultBBox.x}" y="${defaultBBox.y}" width="${defaultBBox.width}" height="${defaultBBox.height}" preserveAspectRatio="xMidYMid meet"/>`;
+  }
+
+  return payload;
+}
+
+/**
  * Replaces VAR_COLOR inside SVG string with target hex color.
  */
 export function injectColorIntoSvg(svgContent: string, hexColor: string): string {
   if (!svgContent) return '';
   const color = hexColor || '#FFFFFF';
-  return svgContent.replace(/VAR_COLOR/g, color);
+  const normalized = normalizeSvgContent(svgContent);
+  return normalized.replace(/VAR_COLOR/g, color);
 }
 
 /**
@@ -135,7 +261,8 @@ export function getItemBoundingBox(
       : item.imageSvg || '';
 
   if (targetSvg) {
-    const imgTagMatch = targetSvg.match(/<(?:image|rect)\s+[^>]*>/i);
+    const normalized = normalizeSvgContent(targetSvg);
+    const imgTagMatch = normalized.match(/<(?:image|rect)\s+[^>]*>/i);
     if (imgTagMatch) {
       const tagStr = imgTagMatch[0];
       const xMatch = tagStr.match(/\bx=["']?(-?\d+(?:\.\d+)?)["']?/i);
@@ -537,6 +664,256 @@ export function renderAvatarSvg(
   </svg>`;
 }
 
+export type ExportFormat = 'png' | 'jpg' | 'webp' | 'gif';
+
+export interface ExportImageOptions {
+  format?: ExportFormat;
+  transparentBg?: boolean;
+  exportWidth?: number;
+  exportHeight?: number;
+  exportScale?: number;
+  quality?: number;
+}
+
+export interface ExportResult {
+  url: string;
+  blob: Blob;
+  mimeType: string;
+  extension: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * Converts an RGBA pixel buffer to indexed color palette (max 256 colors) for GIF creation.
+ */
+function rgbaToIndexed(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  transparentBg: boolean
+): { palette: number[]; indexedPixels: Uint8Array; transparentIndex?: number } {
+  const pixelCount = width * height;
+  const indexedPixels = new Uint8Array(pixelCount);
+  const colorMap = new Map<number, number>();
+  const palette: number[] = [];
+  let transparentIndex: number | undefined = undefined;
+
+  if (transparentBg) {
+    transparentIndex = 0;
+    palette.push(0x000000); // 0 slot is transparent
+  }
+
+  for (let i = 0; i < pixelCount; i++) {
+    const idx = i * 4;
+    const r = rgba[idx];
+    const g = rgba[idx + 1];
+    const b = rgba[idx + 2];
+    const a = rgba[idx + 3];
+
+    // Transparent pixel
+    if (transparentBg && a < 128) {
+      indexedPixels[i] = transparentIndex!;
+      continue;
+    }
+
+    // Quantize 24-bit RGB
+    const rgb = ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff);
+    let colorIdx = colorMap.get(rgb);
+
+    if (colorIdx === undefined) {
+      if (palette.length < 256) {
+        colorIdx = palette.length;
+        palette.push(rgb);
+        colorMap.set(rgb, colorIdx);
+      } else {
+        // Palette full: Find closest matching color in existing palette
+        let minDist = Infinity;
+        let bestIdx = transparentBg ? 1 : 0;
+        for (let p = bestIdx; p < palette.length; p++) {
+          const pr = (palette[p] >> 16) & 0xff;
+          const pg = (palette[p] >> 8) & 0xff;
+          const pb = palette[p] & 0xff;
+          const dist = (r - pr) * (r - pr) + (g - pg) * (g - pg) + (b - pb) * (b - pb);
+          if (dist < minDist) {
+            minDist = dist;
+            bestIdx = p;
+          }
+        }
+        colorIdx = bestIdx;
+        colorMap.set(rgb, colorIdx);
+      }
+    }
+
+    indexedPixels[i] = colorIdx;
+  }
+
+  // Ensure palette size is a power of 2 between 2 and 256
+  let pSize = 2;
+  while (pSize < palette.length && pSize < 256) {
+    pSize <<= 1;
+  }
+  while (palette.length < pSize) {
+    palette.push(0x000000);
+  }
+
+  return { palette, indexedPixels, transparentIndex };
+}
+
+/**
+ * Universal image export function supporting PNG, JPG, WEBP, and GIF formats.
+ */
+export async function exportToFormat(
+  preset: PicrewMakerPreset,
+  state: CharacterState,
+  options: ExportImageOptions = {}
+): Promise<ExportResult> {
+  const {
+    format = 'png',
+    transparentBg = false,
+    exportWidth = 600,
+    exportHeight = 600,
+    exportScale = 1,
+    quality = 0.95,
+  } = options;
+
+  const finalWidth = Math.max(1, Math.round(exportWidth * exportScale));
+  const finalHeight = Math.max(1, Math.round(exportHeight * exportScale));
+
+  // Clone state to modify background if transparent requested
+  const exportState: CharacterState = JSON.parse(JSON.stringify(state));
+
+  // JPG format cannot be transparent, so disable transparentBg
+  const effectiveTransparent = format === 'jpg' ? false : transparentBg;
+
+  const svgContent = renderAvatarSvg(preset, exportState, {
+    transparentBg: effectiveTransparent,
+    canvasWidth: exportWidth,
+    canvasHeight: exportHeight,
+  });
+
+  const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+  const svgUrl = URL.createObjectURL(svgBlob);
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+
+    img.onload = async () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = finalWidth;
+        canvas.height = finalHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          URL.revokeObjectURL(svgUrl);
+          return reject(new Error('Canvas context null'));
+        }
+
+        if (format === 'jpg') {
+          // Fill background with background color or white for JPG
+          ctx.fillStyle = exportState.backgroundColor || '#FFFFFF';
+          ctx.fillRect(0, 0, finalWidth, finalHeight);
+        } else {
+          ctx.clearRect(0, 0, finalWidth, finalHeight);
+        }
+
+        ctx.drawImage(img, 0, 0, finalWidth, finalHeight);
+        URL.revokeObjectURL(svgUrl);
+
+        // --- GIF Export ---
+        if (format === 'gif') {
+          const imgData = ctx.getImageData(0, 0, finalWidth, finalHeight);
+          const { palette, indexedPixels, transparentIndex } = rgbaToIndexed(
+            imgData.data,
+            finalWidth,
+            finalHeight,
+            effectiveTransparent
+          );
+
+          // Buffer size estimation (width * height * 3 + 2048)
+          const bufferSize = finalWidth * finalHeight * 3 + 2048;
+          const buffer = new Uint8Array(bufferSize);
+          const gifWriter = new GifWriter(buffer, finalWidth, finalHeight, {
+            palette,
+            loop: 0,
+          });
+
+          gifWriter.addFrame(0, 0, finalWidth, finalHeight, indexedPixels as unknown as number[], {
+            palette,
+            transparent: transparentIndex !== undefined ? transparentIndex : undefined,
+            delay: 0,
+          });
+
+          const endPos = gifWriter.end();
+          const gifBytes = buffer.subarray(0, endPos);
+          const gifBlob = new Blob([gifBytes], { type: 'image/gif' });
+          const gifUrl = URL.createObjectURL(gifBlob);
+
+          resolve({
+            url: gifUrl,
+            blob: gifBlob,
+            mimeType: 'image/gif',
+            extension: 'gif',
+            width: finalWidth,
+            height: finalHeight,
+          });
+          return;
+        }
+
+        // --- PNG, JPG, WEBP Export ---
+        let mimeType = 'image/png';
+        let extension = 'png';
+        if (format === 'jpg') {
+          mimeType = 'image/jpeg';
+          extension = 'jpg';
+        } else if (format === 'webp') {
+          mimeType = 'image/webp';
+          extension = 'webp';
+        }
+
+        canvas.toBlob(
+          blob => {
+            if (!blob) {
+              const dataUrl = canvas.toDataURL(mimeType, quality);
+              resolve({
+                url: dataUrl,
+                blob: new Blob([], { type: mimeType }),
+                mimeType,
+                extension,
+                width: finalWidth,
+                height: finalHeight,
+              });
+              return;
+            }
+            const blobUrl = URL.createObjectURL(blob);
+            resolve({
+              url: blobUrl,
+              blob,
+              mimeType,
+              extension,
+              width: finalWidth,
+              height: finalHeight,
+            });
+          },
+          mimeType,
+          quality
+        );
+      } catch (err) {
+        URL.revokeObjectURL(svgUrl);
+        reject(err);
+      }
+    };
+
+    img.onerror = err => {
+      URL.revokeObjectURL(svgUrl);
+      reject(err);
+    };
+
+    img.src = svgUrl;
+  });
+}
+
 /**
  * Converts SVG to high resolution PNG Data URL with option for transparent background.
  */
@@ -550,51 +927,9 @@ export async function exportToPng(
     exportScale?: number;
   } = {}
 ): Promise<string> {
-  const {
-    transparentBg = false,
-    exportWidth = 600,
-    exportHeight = 400,
-    exportScale = 1,
-  } = options;
-
-  const finalWidth = exportWidth * exportScale;
-  const finalHeight = exportHeight * exportScale;
-
-  // Clone state to modify background if transparent requested
-  const exportState: CharacterState = JSON.parse(JSON.stringify(state));
-
-  const svgContent = renderAvatarSvg(preset, exportState, {
-    transparentBg,
-    canvasWidth: exportWidth,
-    canvasHeight: exportHeight,
+  const result = await exportToFormat(preset, state, {
+    format: 'png',
+    ...options,
   });
-  const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = finalWidth;
-      canvas.height = finalHeight;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(url);
-        return reject('Canvas context null');
-      }
-
-      ctx.clearRect(0, 0, finalWidth, finalHeight);
-      ctx.drawImage(img, 0, 0, finalWidth, finalHeight);
-      URL.revokeObjectURL(url);
-
-      const pngUrl = canvas.toDataURL('image/png');
-      resolve(pngUrl);
-    };
-    img.onerror = err => {
-      URL.revokeObjectURL(url);
-      reject(err);
-    };
-    img.src = url;
-  });
+  return result.url;
 }
