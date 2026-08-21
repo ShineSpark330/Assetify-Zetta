@@ -244,9 +244,9 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                 </p>
                 <ul className="list-disc pl-4 space-y-1 text-slate-300 pt-0.5">
                   <li><strong>Items:</strong> Clean item grid view for rapid browsing.</li>
-                  <li><strong>Move & Scale:</strong> Position, scale, and spacing controls.</li>
+                  <li><strong>Move & Scale:</strong> Position, scale, rotation, and spacing controls for the active layer.</li>
                   <li><strong>Pivot:</strong> Set rotation anchor points (Top, Center, Bottom) with live HUD feedback.</li>
-                  <li><strong>Both:</strong> Full side-by-side view combining items and controls.</li>
+                  <li><strong>Move Multiple:</strong> Select all or multiple specific layers to move, scale, rotate, or flip them together simultaneously!</li>
                 </ul>
               </div>
 
@@ -254,11 +254,15 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
               <div className="p-3.5 bg-slate-950/80 rounded-2xl border border-slate-800 space-y-1.5">
                 <h3 className="font-bold text-amber-400 text-sm flex items-center gap-2">
                   <MoveHorizontal className="w-4 h-4" />
-                  3. Inward / Outward Eye Spacing (Paired Parts)
+                  3. Paired Parts: Spacing & Symmetrical Rotation
                 </h3>
                 <p className="leading-relaxed text-slate-300">
-                  For paired layers like <strong>Eyes, Irises, Ears, and Wings</strong>, tap the <strong>Inward →←</strong> or <strong>Outward ←→</strong> buttons in the Alignment panel to adjust eye distance for customized expressions!
+                  For paired layers like <strong>Wings, Ears, Eyes, Irises, and Eyebrows</strong>:
                 </p>
+                <ul className="list-disc pl-4 space-y-1 text-slate-300 pt-0.5">
+                  <li><strong>Inward →← / Outward ←→ Spacing:</strong> Adjust distance between paired items for custom proportions.</li>
+                  <li><strong>Symmetrical Rotate (↺ ↻ / ↻ ↺):</strong> Located right next to the standard rotation controls, this rotates paired sides in mirrored opposite directions to flap wings, tilt ears, or angle eyebrows symmetrically!</li>
+                </ul>
               </div>
 
               {/* Section 4 */}

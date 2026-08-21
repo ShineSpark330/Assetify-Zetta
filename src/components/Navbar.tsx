@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Sparkles, Palette, Image as GalleryIcon, Sliders, RefreshCw, Sun, Moon, ChevronDown, Camera, Eye, EyeOff, Target, Grid, HelpCircle, Move, Globe, Atom, Youtube, ExternalLink, X } from 'lucide-react';
+import { Sparkles, Palette, Image as GalleryIcon, Sliders, RefreshCw, Sun, Moon, ChevronDown, Camera, Eye, EyeOff, Target, Grid, HelpCircle, Move, Globe, Atom, Youtube, ExternalLink, X, Film } from 'lucide-react';
 
 interface NavbarProps {
-  activeTab: 'play' | 'creator' | 'gallery';
-  setActiveTab: (tab: 'play' | 'creator' | 'gallery') => void;
+  activeTab: 'play' | 'animation' | 'creator' | 'gallery';
+  setActiveTab: (tab: 'play' | 'animation' | 'creator' | 'gallery') => void;
   onOpenFinishModal: () => void;
   onOpenRandomizeModal: () => void;
   savedCount: number;
@@ -222,43 +222,59 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Collapsible Navigation Panel */}
       {showNav && (
-        <div className="max-w-7xl mx-auto px-4 pb-2.5">
-          <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-slate-800/90 p-1.5 rounded-2xl border border-slate-700/60 shadow-inner animate-fadeIn">
-            {/* Navigation Mode Tabs */}
-            <nav className="flex items-center gap-1">
+        <div className="max-w-7xl mx-auto px-2 sm:px-4 pb-2.5">
+          <div className="w-full flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 bg-slate-800/90 p-1.5 sm:p-2 rounded-2xl border border-slate-700/60 shadow-inner animate-fadeIn">
+            {/* Navigation Mode Tabs (Horizontally scrollable with smooth pill styling) */}
+            <nav className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth whitespace-nowrap py-0.5 min-w-0">
               <button
+                id="nav-tab-dressup"
                 onClick={() => setActiveTab('play')}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition-all ${
                   activeTab === 'play'
-                    ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/25'
+                    ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/25 font-bold'
                     : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                <Palette className="w-3.5 h-3.5" />
-                <span>Dress Up Maker</span>
+                <Palette className="w-3.5 h-3.5 shrink-0" />
+                <span>Dress Up <span className="hidden sm:inline">Maker</span></span>
               </button>
 
               <button
+                id="nav-tab-animation"
+                onClick={() => setActiveTab('animation')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition-all ${
+                  activeTab === 'animation'
+                    ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 shadow-md shadow-cyan-500/25 font-bold'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                }`}
+              >
+                <Film className="w-3.5 h-3.5 shrink-0" />
+                <span>Animation <span className="hidden sm:inline">Maker</span></span>
+              </button>
+
+              <button
+                id="nav-tab-creator"
                 onClick={() => setActiveTab('creator')}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition-all ${
                   activeTab === 'creator'
-                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/25'
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/25 font-bold'
                     : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>Developer Studio</span>
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>Developer <span className="hidden sm:inline">Studio</span></span>
               </button>
 
               <button
+                id="nav-tab-gallery"
                 onClick={() => setActiveTab('gallery')}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all relative ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition-all relative ${
                   activeTab === 'gallery'
-                    ? 'bg-gradient-to-r from-rose-500 to-purple-600 text-white shadow-md shadow-rose-500/25'
+                    ? 'bg-gradient-to-r from-rose-500 to-purple-600 text-white shadow-md shadow-rose-500/25 font-bold'
                     : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                <GalleryIcon className="w-3.5 h-3.5" />
+                <GalleryIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>My Gallery</span>
                 {savedCount > 0 && (
                   <span className="ml-1 bg-pink-500/30 text-pink-300 border border-pink-400/40 text-[10px] px-1.5 py-0.2 rounded-full font-bold">
@@ -269,7 +285,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </nav>
 
             {/* Utility Toggles in Navbar */}
-            <div className="flex items-center gap-1 pl-2 border-l border-slate-700/60">
+            <div className="flex items-center justify-center md:justify-end gap-1 pt-1.5 md:pt-0 border-t md:border-t-0 md:border-l border-slate-700/60 shrink-0 overflow-x-auto no-scrollbar">
               <button
                 onClick={onToggleTheme}
                 className="p-1.5 rounded-lg hover:bg-slate-700 text-amber-300 transition-all"

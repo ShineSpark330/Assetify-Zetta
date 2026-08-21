@@ -10,11 +10,14 @@ import { ColorSwatches } from './components/ColorSwatches';
 import { ItemGrid } from './components/ItemGrid';
 import { TransformControls } from './components/TransformControls';
 import { PivotControls } from './components/PivotControls';
+import { MultiTransformControls, MultiTransformDelta } from './components/MultiTransformControls';
 import { RandomizeModal } from './components/RandomizeModal';
 import { FinishModal } from './components/FinishModal';
 import { HelpModal } from './components/HelpModal';
+import { ResetConfirmModal } from './components/ResetConfirmModal';
 import { CreatorStudio } from './components/CreatorStudio/CreatorStudio';
 import { PersonalGallery } from './components/PersonalGallery';
+import { AnimationMaker } from './components/AnimationMaker/AnimationMaker';
 
 // Initialize default character state from preset
 const createInitialCharacterState = (preset: PicrewMakerPreset): CharacterState => {
@@ -91,11 +94,11 @@ export function App() {
   // Active Category in Dress Up view
   const [activeCategoryId, setActiveCategoryId] = useState<string>('eyes');
 
-  // Navigation tab: 'play' | 'creator' | 'gallery'
-  const [activeTab, setActiveTab] = useState<'play' | 'creator' | 'gallery'>('play');
+  // Navigation tab: 'play' | 'animation' | 'creator' | 'gallery'
+  const [activeTab, setActiveTab] = useState<'play' | 'animation' | 'creator' | 'gallery'>('play');
 
-  // Sub-tab view in Dress Up mode: 'items' | 'transform' | 'pivot' | 'both'
-  const [editSubTab, setEditSubTab] = useState<'items' | 'transform' | 'pivot' | 'both'>('both');
+  // Sub-tab view in Dress Up mode: 'items' | 'transform' | 'pivot' | 'multi'
+  const [editSubTab, setEditSubTab] = useState<'items' | 'transform' | 'pivot' | 'multi'>('items');
 
   // Saved creations in Personal Gallery
   const [savedCreations, setSavedCreations] = useState<SavedCreation[]>(() => {
@@ -137,6 +140,7 @@ export function App() {
   const [showRandomizeModal, setShowRandomizeModal] = useState(false);
   const [showFinishModal, setShowFinishModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showResetCharacterModal, setShowResetCharacterModal] = useState(false);
 
   // Save preset to localStorage when modified
   useEffect(() => {
@@ -307,9 +311,161 @@ export function App() {
       x: 0,
       y: 0,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       rotation: 0,
+      symmetricRotation: 0,
       spacing: 0,
       flipX: false,
+      flipY: false,
+      skewX: 0,
+      skewY: 0,
+      pivotX: 0,
+      pivotY: 0,
+    });
+  };
+
+  // Batch Multi-Layer Transform Handlers
+  const handleBatchShiftTransform = (categoryIds: string[], delta: MultiTransformDelta) => {
+    if (!categoryIds.length) return;
+    setCharacterState(prev => {
+      const selections = { ...(prev?.selections || {}) };
+      for (const catId of categoryIds) {
+        const current = selections[catId] || {
+          itemId: null,
+          colorId: '',
+          transform: { x: 0, y: 0, scale: 1, rotation: 0, spacing: 0, flipX: false },
+        };
+        const curT = current.transform || { x: 0, y: 0, scale: 1, rotation: 0, spacing: 0, flipX: false };
+
+        let nextX = curT.x;
+        let nextY = curT.y;
+        if (delta.resetPosition) {
+          nextX = 0;
+          nextY = 0;
+        } else {
+          if (delta.dx !== undefined) nextX += delta.dx;
+          if (delta.dy !== undefined) nextY += delta.dy;
+        }
+
+        let nextScale = curT.scale;
+        if (delta.resetScale) {
+          nextScale = 1;
+        } else if (delta.dScale !== undefined) {
+          nextScale = Math.max(0.05, Math.min(5.0, Number((curT.scale + delta.dScale).toFixed(3))));
+        }
+
+        let nextScaleX = curT.scaleX ?? 1;
+        if (delta.resetScale) {
+          nextScaleX = 1;
+        } else if (delta.dScaleX !== undefined) {
+          nextScaleX = Math.max(0.05, Math.min(5.0, Number((nextScaleX + delta.dScaleX).toFixed(3))));
+        }
+
+        let nextScaleY = curT.scaleY ?? 1;
+        if (delta.resetScale) {
+          nextScaleY = 1;
+        } else if (delta.dScaleY !== undefined) {
+          nextScaleY = Math.max(0.05, Math.min(5.0, Number((nextScaleY + delta.dScaleY).toFixed(3))));
+        }
+
+        let nextRot = curT.rotation;
+        if (delta.resetRotation) {
+          nextRot = 0;
+        } else if (delta.dRotation !== undefined) {
+          nextRot = (curT.rotation + delta.dRotation) % 360;
+          if (nextRot < 0) nextRot += 360;
+        }
+
+        let nextSymRot = curT.symmetricRotation ?? 0;
+        if (delta.resetRotation || delta.resetSymmetricRotation) {
+          nextSymRot = 0;
+        } else if (delta.dSymmetricRotation !== undefined) {
+          nextSymRot = (nextSymRot + delta.dSymmetricRotation) % 360;
+          if (nextSymRot < -180) nextSymRot += 360;
+          if (nextSymRot > 180) nextSymRot -= 360;
+        }
+
+        let nextSpacing = curT.spacing;
+        if (delta.resetSpacing) {
+          nextSpacing = 0;
+        } else if (delta.dSpacing !== undefined) {
+          nextSpacing = curT.spacing + delta.dSpacing;
+        }
+
+        let nextFlipX = curT.flipX;
+        if (delta.toggleFlipX) {
+          nextFlipX = !curT.flipX;
+        }
+
+        let nextFlipY = curT.flipY;
+        if (delta.toggleFlipY) {
+          nextFlipY = !curT.flipY;
+        }
+
+        selections[catId] = {
+          ...current,
+          transform: {
+            ...curT,
+            x: nextX,
+            y: nextY,
+            scale: nextScale,
+            scaleX: nextScaleX,
+            scaleY: nextScaleY,
+            rotation: nextRot,
+            symmetricRotation: nextSymRot,
+            spacing: nextSpacing,
+            flipX: nextFlipX,
+            flipY: nextFlipY,
+          },
+        };
+      }
+
+      return {
+        ...(prev || {}),
+        backgroundColor: prev?.backgroundColor || '#F7D6B3',
+        backgroundPattern: prev?.backgroundPattern || 'solid',
+        selections,
+      };
+    });
+  };
+
+  const handleBatchResetTransform = (categoryIds: string[]) => {
+    if (!categoryIds.length) return;
+    setCharacterState(prev => {
+      const selections = { ...(prev?.selections || {}) };
+      for (const catId of categoryIds) {
+        const current = selections[catId] || {
+          itemId: null,
+          colorId: '',
+          transform: { x: 0, y: 0, scale: 1, rotation: 0, spacing: 0, flipX: false },
+        };
+        selections[catId] = {
+          ...current,
+          transform: {
+            x: 0,
+            y: 0,
+            scale: 1,
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+            symmetricRotation: 0,
+            spacing: 0,
+            flipX: false,
+            flipY: false,
+            skewX: 0,
+            skewY: 0,
+            pivotX: 0,
+            pivotY: 0,
+          },
+        };
+      }
+      return {
+        ...(prev || {}),
+        backgroundColor: prev?.backgroundColor || '#F7D6B3',
+        backgroundPattern: prev?.backgroundPattern || 'solid',
+        selections,
+      };
     });
   };
 
@@ -535,7 +691,7 @@ export function App() {
         savedCount={savedCreations.length}
         isLightMode={isLightMode}
         onToggleTheme={() => setIsLightMode(prev => !prev)}
-        onReset={handleResetCharacter}
+        onReset={() => setShowResetCharacterModal(true)}
         xrayMode={xrayMode}
         setXrayMode={setXrayMode}
         highlightActiveLayer={highlightActiveLayer}
@@ -611,16 +767,16 @@ export function App() {
                 onRemoveCustomColor={handleRemoveCustomColor}
               />
 
-              {/* Sub-tab view mode toggles for Items vs Position/Alignment */}
-              <div className="flex items-center justify-between bg-slate-900/90 p-1.5 px-3 rounded-2xl border border-slate-800 shadow-sm text-xs font-semibold">
-                <span className="text-slate-400 text-[11px] font-medium hidden xs:inline">
+              {/* Sub-tab view mode toggles for Items vs Position/Alignment vs Move Multiple */}
+              <div className="flex items-center justify-between bg-slate-900/90 py-1 px-2 rounded-xl border border-slate-800 shadow-sm text-xs font-semibold">
+                <span className="text-slate-400 text-[11px] font-medium hidden sm:inline px-2 flex-shrink-0">
                   Control View:
                 </span>
-                <div className="flex items-center gap-1 w-full xs:w-auto justify-end">
+                <div className="flex items-center gap-1 w-full flex-1 overflow-x-auto no-scrollbar scroll-smooth whitespace-nowrap justify-start sm:justify-end">
                   <button
                     onClick={() => setEditSubTab('items')}
-                    title="View Item Picker Grid Only"
-                    className={`px-3 py-1 rounded-xl transition-all text-[11px] font-bold flex items-center gap-1 ${
+                    title="View Item Picker Grid"
+                    className={`flex-shrink-0 px-2.5 py-1 rounded-lg transition-all text-[11px] font-bold flex items-center gap-1.5 ${
                       editSubTab === 'items'
                         ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/20'
                         : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700/50'
@@ -630,8 +786,8 @@ export function App() {
                   </button>
                   <button
                     onClick={() => setEditSubTab('transform')}
-                    title="View Position, Scale & Spacing Controls Only"
-                    className={`px-2.5 py-1 rounded-xl transition-all text-[11px] font-bold flex items-center gap-1 ${
+                    title="View Position, Scale & Spacing Controls for current layer"
+                    className={`flex-shrink-0 px-2.5 py-1 rounded-lg transition-all text-[11px] font-bold flex items-center gap-1.5 ${
                       editSubTab === 'transform'
                         ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/20'
                         : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700/50'
@@ -642,7 +798,7 @@ export function App() {
                   <button
                     onClick={() => setEditSubTab('pivot')}
                     title="View Pivot Point & Rotation Anchor Controls"
-                    className={`px-2.5 py-1 rounded-xl transition-all text-[11px] font-bold flex items-center gap-1 ${
+                    className={`flex-shrink-0 px-2.5 py-1 rounded-lg transition-all text-[11px] font-bold flex items-center gap-1.5 ${
                       editSubTab === 'pivot'
                         ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/20'
                         : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700/50'
@@ -651,21 +807,21 @@ export function App() {
                     <span>📍 Pivot</span>
                   </button>
                   <button
-                    onClick={() => setEditSubTab('both')}
-                    title="View Items and Move & Scale Controls Together"
-                    className={`px-2.5 py-1 rounded-xl transition-all text-[11px] font-bold flex items-center gap-1 ${
-                      editSubTab === 'both'
+                    onClick={() => setEditSubTab('multi')}
+                    title="Select and move or transform multiple layers at once"
+                    className={`flex-shrink-0 px-2.5 py-1 rounded-lg transition-all text-[11px] font-bold flex items-center gap-1.5 ${
+                      editSubTab === 'multi'
                         ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/20'
                         : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700/50'
                     }`}
                   >
-                    <span>👁️ Both</span>
+                    <span>📦 Move multiple</span>
                   </button>
                 </div>
               </div>
 
               {/* Item Assets Grid */}
-              {(editSubTab === 'items' || editSubTab === 'both') && (
+              {editSubTab === 'items' && (
                 <ItemGrid
                   category={activeCategory}
                   items={categoryItems}
@@ -677,7 +833,7 @@ export function App() {
               )}
 
               {/* Alignment & Transformation Controls */}
-              {(editSubTab === 'transform' || editSubTab === 'both') && (
+              {editSubTab === 'transform' && (
                 <TransformControls
                   category={activeCategory}
                   transform={activeSelection.transform}
@@ -701,12 +857,42 @@ export function App() {
                   }
                 />
               )}
+
+              {/* Move & Scale Multiple Layers Controls */}
+              {editSubTab === 'multi' && (
+                <MultiTransformControls
+                  preset={preset}
+                  characterState={characterState}
+                  onBatchShiftTransform={handleBatchShiftTransform}
+                  onBatchResetTransform={handleBatchResetTransform}
+                  onSelectCategory={(catId) => setActiveCategoryId(catId)}
+                />
+              )}
             </div>
           </div>
         </div>
       )}
+ 
+        {/* TAB 2: ANIMATION MAKER */}
+        {activeTab === 'animation' && (
+          <div className="h-full min-h-0 overflow-hidden">
+            <AnimationMaker
+              preset={preset}
+              currentAvatarState={characterState}
+              onApplyAvatarStateToPlay={(state) => setCharacterState(state)}
+              showCheckeredBg={showCheckeredBg}
+              hideControls={hideControls}
+              isPanMode={isPanMode}
+              setIsPanMode={setIsPanMode}
+              previewRotation={previewRotation}
+              setPreviewRotation={setPreviewRotation}
+              xrayMode={xrayMode}
+              highlightActiveLayer={highlightActiveLayer}
+            />
+          </div>
+        )}
 
-        {/* TAB 2: DEVELOPER STUDIO */}
+        {/* TAB 3: DEVELOPER STUDIO */}
         {activeTab === 'creator' && (
           <div className="h-full min-h-0 overflow-y-auto custom-scrollbar overscroll-contain touch-pan-y">
             <CreatorStudio
@@ -752,6 +938,13 @@ export function App() {
       />
 
       <HelpModal isOpen={showHelpModal} onClose={() => setShowHelpModal(false)} />
+
+      <ResetConfirmModal
+        isOpen={showResetCharacterModal}
+        onClose={() => setShowResetCharacterModal(false)}
+        onConfirm={handleResetCharacter}
+        resetType="character"
+      />
     </div>
   );
 }

@@ -26,6 +26,7 @@ export interface PartCategory {
   spacingLimit: number; // max inward/outward offset
   rotateStep: number; // e.g. 5 degrees
   scaleStep: number; // e.g. 0.05
+  clipToCategoryId?: string; // Optional ID of an underlying category to clip this category to
 }
 
 export interface AssetItem {
@@ -62,6 +63,7 @@ export interface PartTransform {
   scaleX?: number; // horizontal scale
   scaleY?: number; // vertical scale
   rotation: number; // in degrees
+  symmetricRotation?: number; // in degrees, symmetrical/mirrored rotation for paired parts
   spacing: number; // Inward / Outward spacing (for paired parts)
   flipX: boolean; // flip horizontally
   flipY?: boolean; // flip vertically
@@ -100,4 +102,19 @@ export interface PicrewMakerPreset {
   categories: PartCategory[];
   items: AssetItem[];
   palettes: Record<string, ColorOption[]>; // categoryId -> ColorOption[]
+}
+
+export interface AnimationKeyframe {
+  id: string;
+  name: string;
+  durationMs: number; // Frame duration in milliseconds (e.g. 150ms)
+  state: CharacterState;
+}
+
+export interface AnimationProject {
+  id: string;
+  title: string;
+  fps: number;
+  loop: boolean;
+  keyframes: AnimationKeyframe[];
 }

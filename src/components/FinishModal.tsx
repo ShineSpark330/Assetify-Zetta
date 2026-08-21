@@ -56,6 +56,13 @@ export const FinishModal: React.FC<FinishModalProps> = ({
       badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
     },
     {
+      format: 'svg',
+      label: 'SVG Vector',
+      extension: '.svg',
+      description: 'Scalable vector • Embedded raster & vector layers',
+      badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+    },
+    {
       format: 'jpg',
       label: 'JPEG / JPG',
       extension: '.jpg',
@@ -456,7 +463,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
               {showSaveMenu && (
                 <div 
                   id="save-as-dropdown-menu"
-                  className="absolute bottom-full mb-2.5 left-0 right-0 sm:right-0 sm:left-auto sm:w-[340px] bg-slate-900/98 backdrop-blur-md border-2 border-amber-500/80 rounded-2xl p-2.5 sm:p-3 shadow-2xl shadow-slate-950 z-30 space-y-1.5 animate-fadeIn"
+                  className="absolute bottom-full mb-2.5 left-0 right-0 sm:right-0 sm:left-auto sm:w-[350px] max-h-[70vh] overflow-y-auto bg-slate-900/98 backdrop-blur-md border-2 border-amber-500/80 rounded-2xl p-2.5 sm:p-3 shadow-2xl shadow-slate-950 z-30 space-y-1.5 animate-fadeIn"
                 >
                   <div className="px-2 py-1.5 border-b border-slate-800 flex items-center justify-between">
                     <span className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5">

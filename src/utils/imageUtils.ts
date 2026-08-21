@@ -1,6 +1,7 @@
-import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption } from '../types';
+import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption, AnimationKeyframe } from '../types';
 import { DEFAULT_COLORS } from '../data/defaultPreset';
 import { GifWriter } from 'omggif';
+import JSZip from 'jszip';
 
 /**
  * Converts a hex color string to RGB object.
@@ -206,6 +207,7 @@ export function calculateLayerTransform(
     scaleX = 1,
     scaleY = 1,
     rotation = 0,
+    symmetricRotation = 0,
     spacing = 0,
     flipX = false,
     flipY = false,
@@ -217,12 +219,22 @@ export function calculateLayerTransform(
 
   let finalX = x;
   let finalY = y;
+  let finalRotation = rotation;
+
+  let px = 200 + pivotX;
+  let py = 250 + pivotY;
 
   if (partType === 'paired') {
     if (subType === 'left') {
       finalX = x - spacing;
+      finalRotation = rotation - (symmetricRotation || 0);
+      px = 200 - pivotX; // Symmetrical mirrored Left Pivot
+      py = 250 + pivotY;
     } else if (subType === 'right') {
       finalX = x + spacing;
+      finalRotation = rotation + (symmetricRotation || 0);
+      px = 200 + pivotX; // Symmetrical mirrored Right Pivot
+      py = 250 + pivotY;
     }
   }
 
@@ -231,11 +243,7 @@ export function calculateLayerTransform(
   const totalScaleX = scale * scaleX * flipDirX;
   const totalScaleY = scale * scaleY * flipDirY;
 
-  // Pivot point offset relative to center (200, 250)
-  const px = 200 + pivotX;
-  const py = 250 + pivotY;
-
-  return `translate(${finalX}, ${finalY}) translate(${px}, ${py}) rotate(${rotation}) scale(${totalScaleX}, ${totalScaleY}) skewX(${skewX}) skewY(${skewY}) translate(${-px}, ${-py})`;
+  return `translate(${finalX}, ${finalY}) translate(${px}, ${py}) rotate(${finalRotation}) scale(${totalScaleX}, ${totalScaleY}) skewX(${skewX}) skewY(${skewY}) translate(${-px}, ${-py})`;
 }
 
 export interface RenderOptions {
@@ -389,6 +397,63 @@ export function generatePivotPointMarker(
   `;
 }
 
+export function generateDualPivotMarkers(
+  pxLeft: number,
+  pyLeft: number,
+  pxRight: number,
+  pyRight: number,
+  pivotX: number = 0,
+  pivotY: number = 0
+): string {
+  const roundedX = Math.round(pivotX);
+  const roundedY = Math.round(pivotY);
+  const dist = Math.round(Math.abs(pxRight - pxLeft));
+  const midX = (pxLeft + pxRight) / 2;
+  const midY = (pyLeft + pyRight) / 2;
+
+  return `
+    <g class="dual-pivot-point-markers" pointer-events="none">
+      <!-- Symmetrical Connection Line -->
+      <line x1="${pxLeft}" y1="${pyLeft}" x2="${pxRight}" y2="${pyRight}" stroke="#F43F5E" stroke-width="1.8" stroke-dasharray="3 3" opacity="0.8"/>
+      
+      <!-- Center Symmetry Axis Tick & Span Badge -->
+      <line x1="${midX}" y1="${midY - 8}" x2="${midX}" y2="${midY + 8}" stroke="#FDA4AF" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+      <rect x="${midX - 26}" y="${midY - 21}" width="52" height="14" rx="4" fill="#0F172A" stroke="#F43F5E" stroke-width="1" opacity="0.95"/>
+      <text x="${midX}" y="${midY - 11}" text-anchor="middle" fill="#FDA4AF" font-size="7.5" font-weight="800" font-family="monospace">↔ ${dist}px</text>
+
+      <!-- LEFT PIVOT (L) -->
+      <g class="pivot-l">
+        <circle cx="${pxLeft}" cy="${pyLeft}" r="15" fill="rgba(236, 72, 153, 0.22)" stroke="#F43F5E" stroke-width="2" stroke-dasharray="3 3">
+          <animate attributeName="stroke-dashoffset" from="0" to="12" dur="1.2s" repeatCount="indefinite" />
+        </circle>
+        <circle cx="${pxLeft}" cy="${pyLeft}" r="7" fill="#F43F5E" stroke="#FFFFFF" stroke-width="1.8"/>
+        <text x="${pxLeft}" y="${pyLeft + 3}" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="900" font-family="sans-serif">L</text>
+        <line x1="${pxLeft - 18}" y1="${pyLeft}" x2="${pxLeft - 8}" y2="${pyLeft}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <line x1="${pxLeft + 8}" y1="${pyLeft}" x2="${pxLeft + 18}" y2="${pyLeft}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <line x1="${pxLeft}" y1="${pyLeft - 18}" x2="${pxLeft}" y2="${pyLeft - 8}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <line x1="${pxLeft}" y1="${pyLeft + 8}" x2="${pxLeft}" y2="${pyLeft + 18}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <rect x="${pxLeft - 88}" y="${pyLeft - 22}" width="80" height="17" rx="4" fill="#0F172A" stroke="#F43F5E" stroke-width="1.2" opacity="0.95"/>
+        <text x="${pxLeft - 48}" y="${pyLeft - 10}" text-anchor="middle" fill="#FDA4AF" font-size="8" font-weight="800" font-family="monospace">L PIVOT (${-roundedX},${roundedY})</text>
+      </g>
+
+      <!-- RIGHT PIVOT (R) -->
+      <g class="pivot-r">
+        <circle cx="${pxRight}" cy="${pyRight}" r="15" fill="rgba(236, 72, 153, 0.22)" stroke="#F43F5E" stroke-width="2" stroke-dasharray="3 3">
+          <animate attributeName="stroke-dashoffset" from="0" to="12" dur="1.2s" repeatCount="indefinite" />
+        </circle>
+        <circle cx="${pxRight}" cy="${pyRight}" r="7" fill="#F43F5E" stroke="#FFFFFF" stroke-width="1.8"/>
+        <text x="${pxRight}" y="${pyRight + 3}" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="900" font-family="sans-serif">R</text>
+        <line x1="${pxRight - 18}" y1="${pyRight}" x2="${pxRight - 8}" y2="${pyRight}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <line x1="${pxRight + 8}" y1="${pyRight}" x2="${pxRight + 18}" y2="${pyRight}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <line x1="${pxRight}" y1="${pyRight - 18}" x2="${pxRight}" y2="${pyRight - 8}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <line x1="${pxRight}" y1="${pyRight + 8}" x2="${pxRight}" y2="${pyRight + 18}" stroke="#F43F5E" stroke-width="2" stroke-linecap="round"/>
+        <rect x="${pxRight + 10}" y="${pyRight - 22}" width="80" height="17" rx="4" fill="#0F172A" stroke="#F43F5E" stroke-width="1.2" opacity="0.95"/>
+        <text x="${pxRight + 50}" y="${pyRight - 10}" text-anchor="middle" fill="#FDA4AF" font-size="8" font-weight="800" font-family="monospace">R PIVOT (+${roundedX},${roundedY})</text>
+      </g>
+    </g>
+  `;
+}
+
 /**
  * Renders the avatar into an SVG string for crisp vector rendering in browser or canvas.
  */
@@ -426,6 +491,94 @@ export function renderAvatarSvg(
   const offsetY = (canvasHeight / 2) - 200;
 
   const defsList: string[] = [];
+
+  // Base white alpha-mask filter for clipping masks
+  const maskFilterDef = `
+    <filter id="alpha-to-white-mask" x="-50%" y="-50%" width="200%" height="200%">
+      <feColorMatrix type="matrix" values="
+        0 0 0 0 1
+        0 0 0 0 1
+        0 0 0 0 1
+        0 0 0 1 0" />
+    </filter>
+  `;
+  defsList.push(maskFilterDef);
+
+  // Generate SVG masks for all categories used as clipping targets
+  const usedClipTargets = new Set<string>();
+  categories.forEach((c, cIdx) => {
+    if (c.clipToCategoryId) {
+      const tIdx = categories.findIndex(target => target.id === c.clipToCategoryId);
+      if (tIdx !== -1 && tIdx < cIdx) {
+        usedClipTargets.add(c.clipToCategoryId);
+      }
+    }
+  });
+
+  // If any categories are used as clip masks, generate their mask definitions
+  usedClipTargets.forEach(targetId => {
+    const targetIdx = categories.findIndex(c => c.id === targetId);
+    if (targetIdx === -1) return;
+    const targetCat = categories[targetIdx];
+
+    let maskContent = '';
+    if (targetCat.id === 'background') {
+      const bgSel = selections['background'];
+      const bgIt = items.find(i => i.id === bgSel?.itemId);
+      if (bgIt?.imageSvg) {
+        const itemSvg = injectColorIntoSvg(bgIt.imageSvg, '#FFFFFF');
+        const transform = bgSel?.transform || { x: 0, y: 0, scale: 1, rotation: 0, spacing: 0, flipX: false };
+        const tf = calculateLayerTransform(transform, 'standard', 'single');
+        maskContent = `<g transform="${tf}" filter="url(#alpha-to-white-mask)">${itemSvg}</g>`;
+      } else {
+        maskContent = `<rect x="-1000" y="-1000" width="3000" height="3000" fill="#FFFFFF"/>`;
+      }
+    } else {
+      const targetSel = selections[targetCat.id];
+      const targetIt = items.find(i => i.id === targetSel?.itemId);
+      if (targetSel && targetIt) {
+        const transform = targetSel.transform || { x: 0, y: 0, scale: 1, rotation: 0, spacing: 0, flipX: false };
+        if (targetCat.partType === 'paired') {
+          const leftSvg = targetIt.leftImageSvg ? injectColorIntoSvg(targetIt.leftImageSvg, '#FFFFFF') : '';
+          const rightSvg = targetIt.rightImageSvg ? injectColorIntoSvg(targetIt.rightImageSvg, '#FFFFFF') : '';
+          const singleSvg = targetIt.imageSvg ? injectColorIntoSvg(targetIt.imageSvg, '#FFFFFF') : '';
+          const tfLeft = calculateLayerTransform(transform, 'paired', 'left');
+          const tfRight = calculateLayerTransform(transform, 'paired', 'right');
+          const tfSingle = calculateLayerTransform(transform, 'standard', 'single');
+
+          let inner = '';
+          if (leftSvg || rightSvg) {
+            inner = `
+              ${leftSvg ? `<g transform="${tfLeft}">${leftSvg}</g>` : ''}
+              ${rightSvg ? `<g transform="${tfRight}">${rightSvg}</g>` : ''}
+            `;
+          } else if (singleSvg) {
+            inner = `<g transform="${tfSingle}">${singleSvg}</g>`;
+          }
+          if (inner) {
+            maskContent = `<g filter="url(#alpha-to-white-mask)">${inner}</g>`;
+          }
+        } else if (targetIt.imageSvg) {
+          const itemSvg = injectColorIntoSvg(targetIt.imageSvg, '#FFFFFF');
+          const tf = calculateLayerTransform(transform, 'standard', 'single');
+          maskContent = `<g transform="${tf}" filter="url(#alpha-to-white-mask)">${itemSvg}</g>`;
+        }
+      }
+    }
+
+    // Support chained clipping for masks (if target mask is itself clipped to an ancestor)
+    let parentMaskAttr = '';
+    if (targetCat.clipToCategoryId) {
+      const ancestorIdx = categories.findIndex(c => c.id === targetCat.clipToCategoryId);
+      if (ancestorIdx !== -1 && ancestorIdx < targetIdx) {
+        parentMaskAttr = `mask="url(#clip-mask-${targetCat.clipToCategoryId})"`;
+      }
+    }
+
+    defsList.push(
+      `<mask id="clip-mask-${targetCat.id}" maskUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000" ${parentMaskAttr}>${maskContent}</mask>`
+    );
+  });
 
   let bgSvg = '';
   if (!transparentBg) {
@@ -564,6 +717,14 @@ export function renderAvatarSvg(
     const filterStyle = cssFilters.length > 0 ? `filter: ${cssFilters.join(' ')};` : '';
     const layerStyleAttr = `style="${filterStyle} opacity: ${opacityVal};"`;
 
+    let maskAttr = '';
+    if (cat.clipToCategoryId) {
+      const targetIdx = categories.findIndex(c => c.id === cat.clipToCategoryId);
+      if (targetIdx !== -1 && targetIdx < index) {
+        maskAttr = `mask="url(#clip-mask-${cat.clipToCategoryId})"`;
+      }
+    }
+
     if (cat.partType === 'paired') {
       const leftSvg = item.leftImageSvg ? injectColorIntoSvg(item.leftImageSvg, effectiveColorHex) : '';
       const rightSvg = item.rightImageSvg ? injectColorIntoSvg(item.rightImageSvg, effectiveColorHex) : '';
@@ -601,7 +762,7 @@ export function renderAvatarSvg(
 
       if (innerContent) {
         layerSvgs.push(
-          `<g class="layer-${cat.id}" opacity="${groupOpacity}">
+          `<g class="layer-${cat.id}" ${maskAttr} opacity="${groupOpacity}">
             <g ${layerStyleAttr}>
               ${innerContent}
             </g>
@@ -619,7 +780,7 @@ export function renderAvatarSvg(
         }
 
         layerSvgs.push(
-          `<g class="layer-${cat.id}" opacity="${groupOpacity}">
+          `<g class="layer-${cat.id}" ${maskAttr} opacity="${groupOpacity}">
             <g transform="${tf}" ${layerStyleAttr}>
               ${itemSvg}
               ${highlightOverlay}
@@ -635,6 +796,7 @@ export function renderAvatarSvg(
   let pivotOverlaySvg = '';
   if (showPivotPoint && activeCategoryId) {
     const activeSel = selections[activeCategoryId];
+    const activeCat = categories.find(c => c.id === activeCategoryId);
     if (activeSel) {
       const activeTransform = activeSel.transform || {
         x: 0,
@@ -648,9 +810,19 @@ export function renderAvatarSvg(
       const pY = activeTransform.pivotY || 0;
       const posX = activeTransform.x || 0;
       const posY = activeTransform.y || 0;
-      const px = 200 + pX + posX;
-      const py = 250 + pY + posY;
-      pivotOverlaySvg = generatePivotPointMarker(px, py, pX, pY);
+      const spacing = activeTransform.spacing || 0;
+
+      if (activeCat && activeCat.partType === 'paired') {
+        const pxLeft = 200 + posX - spacing - pX;
+        const pyLeft = 250 + posY + pY;
+        const pxRight = 200 + posX + spacing + pX;
+        const pyRight = 250 + posY + pY;
+        pivotOverlaySvg = generateDualPivotMarkers(pxLeft, pyLeft, pxRight, pyRight, pX, pY);
+      } else {
+        const px = 200 + posX + pX;
+        const py = 250 + posY + pY;
+        pivotOverlaySvg = generatePivotPointMarker(px, py, pX, pY);
+      }
     }
   }
 
@@ -664,7 +836,7 @@ export function renderAvatarSvg(
   </svg>`;
 }
 
-export type ExportFormat = 'png' | 'jpg' | 'webp' | 'gif';
+export type ExportFormat = 'png' | 'jpg' | 'webp' | 'gif' | 'svg';
 
 export interface ExportImageOptions {
   format?: ExportFormat;
@@ -786,11 +958,79 @@ export async function exportToFormat(
   // JPG format cannot be transparent, so disable transparentBg
   const effectiveTransparent = format === 'jpg' ? false : transparentBg;
 
-  const svgContent = renderAvatarSvg(preset, exportState, {
+  let svgContent = renderAvatarSvg(preset, exportState, {
     transparentBg: effectiveTransparent,
     canvasWidth: exportWidth,
     canvasHeight: exportHeight,
   });
+
+  // --- Standalone SVG Vector Export ---
+  if (format === 'svg') {
+    let finalSvg = svgContent;
+
+    // 1. Resolve any external or temporary blob: URLs to inline Base64 data URLs
+    const blobMatches = finalSvg.match(/blob:https?:\/\/[^\s"'>]+/g);
+    if (blobMatches && blobMatches.length > 0) {
+      const uniqueBlobs = Array.from(new Set(blobMatches));
+      for (const blobUrl of uniqueBlobs) {
+        try {
+          const res = await fetch(blobUrl);
+          const blob = await res.blob();
+          const dataUrl = await new Promise<string>((resReader) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resReader(reader.result as string);
+            reader.readAsDataURL(blob);
+          });
+          finalSvg = finalSvg.replaceAll(blobUrl, dataUrl);
+        } catch (e) {
+          console.warn('Could not convert blob URL to data URL in SVG export:', e);
+        }
+      }
+    }
+
+    // 2. Ensure all non-svg raster layers (<image ...>) have both href and xlink:href attributes for universal software support
+    finalSvg = finalSvg.replace(/<image([^>]*)\shref=["']([^"']+)["']([^>]*)>/gi, (match, before, hrefVal, after) => {
+      if (!match.includes('xlink:href')) {
+        return `<image${before} href="${hrefVal}" xlink:href="${hrefVal}"${after}>`;
+      }
+      return match;
+    });
+
+    // 3. Add XML declaration if not present
+    if (!finalSvg.startsWith('<?xml')) {
+      finalSvg = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n${finalSvg}`;
+    }
+
+    // 4. Ensure root <svg> has exact width, height, viewBox, and xmlns namespaces
+    finalSvg = finalSvg.replace(/<svg([^>]*)>/i, (match, attrs) => {
+      let cleanAttrs = attrs;
+      if (!cleanAttrs.includes('xmlns=')) {
+        cleanAttrs += ' xmlns="http://www.w3.org/2000/svg"';
+      }
+      if (!cleanAttrs.includes('xmlns:xlink=')) {
+        cleanAttrs += ' xmlns:xlink="http://www.w3.org/1999/xlink"';
+      }
+      if (!cleanAttrs.includes('version=')) {
+        cleanAttrs += ' version="1.1"';
+      }
+      // Update width and height with final scaled dimensions
+      cleanAttrs = cleanAttrs.replace(/\bwidth=["'][^"']*["']/i, `width="${finalWidth}"`);
+      cleanAttrs = cleanAttrs.replace(/\bheight=["'][^"']*["']/i, `height="${finalHeight}"`);
+      return `<svg${cleanAttrs}>`;
+    });
+
+    const svgBlob = new Blob([finalSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const svgUrl = URL.createObjectURL(svgBlob);
+
+    return {
+      url: svgUrl,
+      blob: svgBlob,
+      mimeType: 'image/svg+xml',
+      extension: 'svg',
+      width: finalWidth,
+      height: finalHeight,
+    };
+  }
 
   const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
   const svgUrl = URL.createObjectURL(svgBlob);
@@ -915,6 +1155,26 @@ export async function exportToFormat(
 }
 
 /**
+ * Converts Avatar layers and non-SVG elements into a clean, standalone SVG Data URL.
+ */
+export async function exportToSvg(
+  preset: PicrewMakerPreset,
+  state: CharacterState,
+  options: {
+    transparentBg?: boolean;
+    exportWidth?: number;
+    exportHeight?: number;
+    exportScale?: number;
+  } = {}
+): Promise<string> {
+  const result = await exportToFormat(preset, state, {
+    format: 'svg',
+    ...options,
+  });
+  return result.url;
+}
+
+/**
  * Converts SVG to high resolution PNG Data URL with option for transparent background.
  */
 export async function exportToPng(
@@ -932,4 +1192,273 @@ export async function exportToPng(
     ...options,
   });
   return result.url;
+}
+
+/**
+ * Helper to render a CharacterState frame to an HTMLCanvasElement
+ */
+async function renderFrameToCanvas(
+  preset: PicrewMakerPreset,
+  state: CharacterState,
+  width: number,
+  height: number,
+  transparentBg: boolean
+): Promise<HTMLCanvasElement> {
+  const exportState: CharacterState = JSON.parse(JSON.stringify(state));
+  const svgContent = renderAvatarSvg(preset, exportState, {
+    transparentBg,
+    canvasWidth: width,
+    canvasHeight: height,
+  });
+
+  const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+  const svgUrl = URL.createObjectURL(svgBlob);
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          URL.revokeObjectURL(svgUrl);
+          return reject(new Error('Canvas context is null'));
+        }
+        if (!transparentBg) {
+          ctx.fillStyle = exportState.backgroundColor || '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+        } else {
+          ctx.clearRect(0, 0, width, height);
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        URL.revokeObjectURL(svgUrl);
+        resolve(canvas);
+      } catch (err) {
+        URL.revokeObjectURL(svgUrl);
+        reject(err);
+      }
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(svgUrl);
+      reject(err);
+    };
+    img.src = svgUrl;
+  });
+}
+
+/**
+ * Exports an animation sequence to an animated GIF using GifWriter.
+ */
+export async function exportAnimationToGif(
+  preset: PicrewMakerPreset,
+  keyframes: AnimationKeyframe[],
+  options: {
+    width?: number;
+    height?: number;
+    transparentBg?: boolean;
+    loop?: boolean;
+  } = {}
+): Promise<{ url: string; blob: Blob; size: number }> {
+  if (!keyframes || keyframes.length === 0) {
+    throw new Error('No keyframes provided for GIF export.');
+  }
+
+  const width = options.width || 400;
+  const height = options.height || 400;
+  const transparentBg = !!options.transparentBg;
+  const loop = options.loop !== false ? 0 : 1; // 0 = infinite loop in GIF
+
+  // Render all frames sequentially
+  const renderedCanvases: HTMLCanvasElement[] = [];
+  for (const kf of keyframes) {
+    const cvs = await renderFrameToCanvas(preset, kf.state, width, height, transparentBg);
+    renderedCanvases.push(cvs);
+  }
+
+  // Buffer sizing: 400x400 * 3 + 2048 per frame
+  const bufferSize = width * height * 4 * renderedCanvases.length + 65536;
+  const buffer = new Uint8Array(bufferSize);
+
+  // Determine global or initial palette from first frame
+  const firstCtx = renderedCanvases[0].getContext('2d', { willReadFrequently: true })!;
+  const firstData = firstCtx.getImageData(0, 0, width, height);
+  const firstIndexed = rgbaToIndexed(firstData.data, width, height, transparentBg);
+
+  const gifWriter = new GifWriter(buffer, width, height, {
+    palette: firstIndexed.palette,
+    loop,
+  });
+
+  for (let i = 0; i < renderedCanvases.length; i++) {
+    const cvs = renderedCanvases[i];
+    const kf = keyframes[i];
+    const ctx = cvs.getContext('2d', { willReadFrequently: true })!;
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const { palette, indexedPixels, transparentIndex } = rgbaToIndexed(imgData.data, width, height, transparentBg);
+
+    // GIF delay in 100ths of a second (10ms = 1 delay unit)
+    const delayInCentiseconds = Math.max(1, Math.round((kf.durationMs || 150) / 10));
+
+    gifWriter.addFrame(0, 0, width, height, indexedPixels as unknown as number[], {
+      palette,
+      delay: delayInCentiseconds,
+      transparent: transparentIndex !== undefined ? transparentIndex : undefined,
+    });
+  }
+
+  const endPos = gifWriter.end();
+  const gifBytes = buffer.subarray(0, endPos);
+  const gifBlob = new Blob([gifBytes], { type: 'image/gif' });
+  const gifUrl = URL.createObjectURL(gifBlob);
+
+  return { url: gifUrl, blob: gifBlob, size: gifBlob.size };
+}
+
+/**
+ * Exports an animation sequence as a Sprite Sheet (PNG) with layout metadata.
+ */
+export async function exportAnimationToSpriteSheet(
+  preset: PicrewMakerPreset,
+  keyframes: AnimationKeyframe[],
+  options: {
+    frameWidth?: number;
+    frameHeight?: number;
+    columns?: number; // 0 or undefined for single horizontal strip
+    transparentBg?: boolean;
+  } = {}
+): Promise<{ url: string; blob: Blob; metadata: object }> {
+  if (!keyframes || keyframes.length === 0) {
+    throw new Error('No keyframes provided for sprite sheet.');
+  }
+
+  const frameW = options.frameWidth || 256;
+  const frameH = options.frameHeight || 256;
+  const transparentBg = !!options.transparentBg;
+  const totalFrames = keyframes.length;
+
+  const cols = options.columns && options.columns > 0 ? Math.min(options.columns, totalFrames) : totalFrames;
+  const rows = Math.ceil(totalFrames / cols);
+
+  const sheetWidth = cols * frameW;
+  const sheetHeight = rows * frameH;
+
+  const sheetCanvas = document.createElement('canvas');
+  sheetCanvas.width = sheetWidth;
+  sheetCanvas.height = sheetHeight;
+  const ctx = sheetCanvas.getContext('2d')!;
+
+  if (!transparentBg) {
+    ctx.fillStyle = keyframes[0]?.state?.backgroundColor || '#FFFFFF';
+    ctx.fillRect(0, 0, sheetWidth, sheetHeight);
+  } else {
+    ctx.clearRect(0, 0, sheetWidth, sheetHeight);
+  }
+
+  const frameFramesData: any[] = [];
+
+  for (let i = 0; i < totalFrames; i++) {
+    const kf = keyframes[i];
+    const frameCanvas = await renderFrameToCanvas(preset, kf.state, frameW, frameH, transparentBg);
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const posX = col * frameW;
+    const posY = row * frameH;
+
+    ctx.drawImage(frameCanvas, posX, posY, frameW, frameH);
+
+    frameFramesData.push({
+      frameIndex: i,
+      name: kf.name || `frame_${i + 1}`,
+      x: posX,
+      y: posY,
+      width: frameW,
+      height: frameH,
+      durationMs: kf.durationMs,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    sheetCanvas.toBlob((blob) => {
+      if (!blob) {
+        return reject(new Error('Failed to generate sprite sheet blob'));
+      }
+      const url = URL.createObjectURL(blob);
+      resolve({
+        url,
+        blob,
+        metadata: {
+          totalFrames,
+          sheetWidth,
+          sheetHeight,
+          frameWidth: frameW,
+          frameHeight: frameH,
+          columns: cols,
+          rows,
+          frames: frameFramesData,
+        },
+      });
+    }, 'image/png');
+  });
+}
+
+/**
+ * Packages all animation frames as PNGs in a ZIP file.
+ */
+export async function exportAnimationFramesZip(
+  preset: PicrewMakerPreset,
+  keyframes: AnimationKeyframe[],
+  projectTitle: string = 'avatar_animation',
+  options: {
+    frameWidth?: number;
+    frameHeight?: number;
+    transparentBg?: boolean;
+  } = {}
+): Promise<void> {
+  const width = options.frameWidth || 600;
+  const height = options.frameHeight || 600;
+  const transparentBg = !!options.transparentBg;
+
+  const zip = new JSZip();
+  const folder = zip.folder(projectTitle) || zip;
+
+  for (let i = 0; i < keyframes.length; i++) {
+    const kf = keyframes[i];
+    const frameCanvas = await renderFrameToCanvas(preset, kf.state, width, height, transparentBg);
+    const dataUrl = frameCanvas.toDataURL('image/png');
+    const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
+    const numPad = String(i + 1).padStart(3, '0');
+    folder.file(`frame_${numPad}.png`, base64Data, { base64: true });
+  }
+
+  // Add manifest / timeline json
+  folder.file(
+    'animation_manifest.json',
+    JSON.stringify(
+      {
+        title: projectTitle,
+        totalFrames: keyframes.length,
+        exportedAt: new Date().toISOString(),
+        keyframes: keyframes.map((k, i) => ({
+          frame: i + 1,
+          name: k.name,
+          durationMs: k.durationMs,
+        })),
+      },
+      null,
+      2
+    )
+  );
+
+  const content = await zip.generateAsync({ type: 'blob' });
+  const downloadUrl = URL.createObjectURL(content);
+  const a = document.createElement('a');
+  a.href = downloadUrl;
+  a.download = `${projectTitle}_frames.zip`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(downloadUrl);
 }

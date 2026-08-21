@@ -13,6 +13,7 @@ import {
   MoveHorizontal,
   RotateCcw as ResetIcon,
   Sliders,
+  RefreshCw,
 } from 'lucide-react';
 
 interface TransformControlsProps {
@@ -306,6 +307,17 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
     });
   };
 
+  const handleSymmetricRotate = (dAngle: number) => {
+    const current = transform.symmetricRotation ?? 0;
+    let nextAngle = (current + dAngle) % 360;
+    if (nextAngle < -180) nextAngle += 360;
+    if (nextAngle > 180) nextAngle -= 360;
+    onChangeTransform({
+      ...transform,
+      symmetricRotation: nextAngle,
+    });
+  };
+
   const handleFlipX = () => {
     onChangeTransform({
       ...transform,
@@ -407,6 +419,22 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                 onChangeTransform({ ...transform, rotation: normalized });
               }}
             />
+
+            {category.partType === 'paired' && (
+              <EditableHudInput
+                label="Sym. Rot:"
+                value={transform.symmetricRotation ?? 0}
+                suffix="°"
+                colorClass="text-purple-400"
+                step={1}
+                onChangeValue={(newSymRot) => {
+                  let normalized = newSymRot % 360;
+                  if (normalized < -180) normalized += 360;
+                  if (normalized > 180) normalized -= 360;
+                  onChangeTransform({ ...transform, symmetricRotation: normalized });
+                }}
+              />
+            )}
           </>
         )}
       </div>
@@ -642,6 +670,39 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                   <HoldButton onAction={() => handleRotate(rotateStep)} className="h-6 rounded-lg bg-slate-800 hover:bg-indigo-500 text-slate-200 hover:text-white flex items-center justify-center border border-slate-700 active:scale-90" title="Rotate Clockwise"><RotateCw className="w-3 h-3" /></HoldButton>
                 </div>
               </div>
+
+              {/* Symmetrical Rotate (For Paired Items like Wings, Ears, Eyes, Irises, Eyebrows) */}
+              {category.partType === 'paired' && (
+                <div className="bg-slate-950/80 p-1.5 rounded-xl border border-purple-900/40 bg-purple-950/20 flex flex-col gap-1 col-span-2 sm:col-span-1">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[10px] font-semibold text-purple-300 flex items-center gap-1" title="Rotate paired items symmetrically in mirrored opposite directions">
+                      <RefreshCw className="w-2.5 h-2.5 text-purple-400" />
+                      Sym. Rotate
+                    </span>
+                    <span className="text-[9px] font-mono text-purple-400 font-bold">
+                      {transform.symmetricRotation ? (transform.symmetricRotation > 0 ? `+${transform.symmetricRotation}°` : `${transform.symmetricRotation}°`) : '0°'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <HoldButton
+                      onAction={() => handleSymmetricRotate(-rotateStep)}
+                      className="h-6 rounded-lg bg-slate-800 hover:bg-purple-600 text-purple-200 hover:text-white flex items-center justify-center gap-1 border border-slate-700 active:scale-90 text-[10px] font-bold transition-colors"
+                      title={`Rotate Inward / Flap Down (-${rotateStep}°, tap and hold)`}
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                      <RotateCw className="w-2.5 h-2.5" />
+                    </HoldButton>
+                    <HoldButton
+                      onAction={() => handleSymmetricRotate(rotateStep)}
+                      className="h-6 rounded-lg bg-slate-800 hover:bg-purple-600 text-purple-200 hover:text-white flex items-center justify-center gap-1 border border-slate-700 active:scale-90 text-[10px] font-bold transition-colors"
+                      title={`Rotate Outward / Flap Up (+${rotateStep}°, tap and hold)`}
+                    >
+                      <RotateCw className="w-2.5 h-2.5" />
+                      <RotateCcw className="w-2.5 h-2.5" />
+                    </HoldButton>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>

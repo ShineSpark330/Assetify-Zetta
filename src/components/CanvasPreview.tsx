@@ -19,7 +19,7 @@ interface CanvasPreviewProps {
   setIsPanMode: (val: boolean) => void;
   previewRotation: number;
   setPreviewRotation: (val: number) => void;
-  editSubTab?: 'items' | 'transform' | 'pivot' | 'both';
+  editSubTab?: 'items' | 'transform' | 'pivot' | 'multi' | 'both';
   onChangeTransform?: (newTransform: PartTransform) => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -38,7 +38,7 @@ interface VerticalSliderProps {
   thumbColor?: string;
 }
 
-const VerticalSlider: React.FC<VerticalSliderProps> = ({
+export const VerticalSlider: React.FC<VerticalSliderProps> = ({
   min,
   max,
   step = 1,
@@ -292,7 +292,17 @@ export const CanvasPreview: React.FC<CanvasPreviewProps> = ({
               {editSubTab === 'pivot' && (
                 <div className="flex items-center gap-1.5 bg-rose-500/90 text-white px-2.5 py-1 rounded-full text-[10px] font-bold shadow-md animate-fadeIn">
                   <Crosshair className="w-3 h-3" />
-                  <span>Pivot Mode Active ({activeCategory?.name || 'Layer'})</span>
+                  <span>
+                    {activeCategory?.partType === 'paired'
+                      ? `Dual-Pivot Mode Active (2 Anchors: ${activeCategory?.name || 'Layer'})`
+                      : `Pivot Mode Active (${activeCategory?.name || 'Layer'})`}
+                  </span>
+                </div>
+              )}
+              {editSubTab === 'multi' && (
+                <div className="flex items-center gap-1.5 bg-pink-500/90 text-white px-2.5 py-1 rounded-full text-[10px] font-bold shadow-md animate-fadeIn">
+                  <Sparkles className="w-3 h-3" />
+                  <span>Move Multiple Mode Active</span>
                 </div>
               )}
             </div>

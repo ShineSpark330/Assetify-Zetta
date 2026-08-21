@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { PicrewMakerPreset, PartCategory, AssetItem, ColorOption } from '../../types';
 import { ItemInventoryCard } from './ItemInventoryCard';
 import { CodePartsSplitter } from './CodePartsSplitter';
+import { ResetConfirmModal } from '../ResetConfirmModal';
 import {
   calculateByteSize,
   formatByteSize,
@@ -32,6 +33,7 @@ import {
   Copy,
   Sparkles,
   Info,
+  RotateCcw,
 } from 'lucide-react';
 
 interface CreatorStudioProps {
@@ -48,6 +50,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   const [activeTab, setActiveTab] = useState<'parts' | 'layers' | 'items' | 'colors' | 'export'>('parts');
   const [selectedCatId, setSelectedCatId] = useState<string>(preset.categories[0]?.id || 'eyes');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   const activeCategory = preset.categories.find(c => c.id === selectedCatId) || preset.categories[0];
 
@@ -88,7 +91,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
       return; // Cannot delete the last category
     }
     
-    const newCategories = preset.categories.filter(c => c.id !== activeCategory.id);
+    const newCategories = preset.categories
+      .filter(c => c.id !== activeCategory.id)
+      .map(c => (c.clipToCategoryId === activeCategory.id ? { ...c, clipToCategoryId: undefined } : c));
     const newItems = preset.items.filter(i => i.categoryId !== activeCategory.id);
     const newPalettes = { ...preset.palettes };
     delete newPalettes[activeCategory.id];
@@ -113,7 +118,18 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     newCats[realIndex] = newCats[targetIndex];
     newCats[targetIndex] = temp;
 
-    onUpdatePreset({ ...preset, categories: newCats });
+    // Auto-sanitize clipping targets: each category can ONLY clip to categories strictly beneath it in Z-index display order
+    const sanitizedCats = newCats.map((cat, idx) => {
+      if (!cat.clipToCategoryId) return cat;
+      const targetIdx = newCats.findIndex(c => c.id === cat.clipToCategoryId);
+      if (targetIdx === -1 || targetIdx >= idx) {
+        // Target is invalid or now at/above this category
+        return { ...cat, clipToCategoryId: undefined };
+      }
+      return cat;
+    });
+
+    onUpdatePreset({ ...preset, categories: sanitizedCats });
   };
 
   // Add new item to category
@@ -294,10 +310,12 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
         </div>
 
         <button
-          onClick={onResetPresetToDefault}
-          className="text-xs text-rose-400 hover:text-rose-300 font-semibold bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl border border-slate-700 transition-all"
+          id="btn-reset-studio-default"
+          onClick={() => setShowResetConfirm(true)}
+          className="text-xs text-rose-400 hover:text-rose-300 font-semibold bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl border border-slate-700 transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
         >
-          Reset Studio to Default
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset Studio to Default</span>
         </button>
       </div>
 
@@ -392,139 +410,269 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
       )}
 
       {/* TAB 1: PART SETTINGS */}
-      {activeTab === 'parts' && activeCategory && (
-        <div className="bg-slate-950 p-6 rounded-2xl border border-slate-800 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Category Name & Basic Toggles */}
-            <div className="space-y-4">
-              <div className="flex items-end gap-2">
-                <div className="flex-1">
+      {activeTab === 'parts' && activeCategory && (() => {
+        const currentCatIndex = preset.categories.findIndex(c => c.id === activeCategory.id);
+        const underlyingCategories = preset.categories.slice(0, currentCatIndex);
+        const isLowestLayer = currentCatIndex === 0;
+
+        const currentClipTarget = activeCategory.clipToCategoryId
+          ? preset.categories.find(c => c.id === activeCategory.clipToCategoryId)
+          : null;
+
+        // Check if target category is itself clipped (for chained clipping indicator)
+        const targetClipTarget = currentClipTarget?.clipToCategoryId
+          ? preset.categories.find(c => c.id === currentClipTarget.clipToCategoryId)
+          : null;
+
+        return (
+          <div className="bg-slate-950 p-4 sm:p-6 rounded-2xl border border-slate-800 space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Left Column: Category Name, Type & Toggles */}
+              <div className="space-y-4">
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                      Category Name:
+                    </label>
+                    <input
+                      type="text"
+                      value={activeCategory.name}
+                      onChange={(e) =>
+                        handleCategoryChange({ ...activeCategory, name: e.target.value })
+                      }
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-semibold"
+                    />
+                  </div>
+                  <button
+                    onClick={() => setShowDeleteConfirm(true)}
+                    title="Delete Category"
+                    disabled={preset.categories.length <= 1}
+                    className="p-2.5 bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-500 border border-rose-500/20 rounded-xl transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Part Type: Standard vs L-R Paired */}
+                <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    Category Name:
+                    Part Layering Type:
                   </label>
-                  <input
-                    type="text"
-                    value={activeCategory.name}
-                    onChange={(e) =>
-                      handleCategoryChange({ ...activeCategory, name: e.target.value })
-                    }
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-semibold"
-                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() =>
+                        handleCategoryChange({ ...activeCategory, partType: 'standard' })
+                      }
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                        activeCategory.partType === 'standard'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
+                          : 'bg-slate-900 text-slate-400 border-slate-800'
+                      }`}
+                    >
+                      Standard (1 Layer)
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        handleCategoryChange({ ...activeCategory, partType: 'paired' })
+                      }
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                        activeCategory.partType === 'paired'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
+                          : 'bg-slate-900 text-slate-400 border-slate-800'
+                      }`}
+                    >
+                      L-R Paired (e.g. 2 Eyes / Wings)
+                    </button>
+                  </div>
                 </div>
-                <button
-                  onClick={() => setShowDeleteConfirm(true)}
-                  title="Delete Category"
-                  disabled={preset.categories.length <= 1}
-                  className="p-2.5 bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-500 border border-rose-500/20 rounded-xl transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
 
-              {/* Part Type: Standard vs L-R Paired */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  Part Layering Type:
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() =>
-                      handleCategoryChange({ ...activeCategory, partType: 'standard' })
-                    }
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
-                      activeCategory.partType === 'standard'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    Standard (1 Layer)
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      handleCategoryChange({ ...activeCategory, partType: 'paired' })
-                    }
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
-                      activeCategory.partType === 'paired'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    L-R Paired (e.g. 2 Eyes / Wings)
-                  </button>
-                </div>
-              </div>
-
-              {/* Toggles */}
-              <div className="space-y-2 pt-2">
-                <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-800 cursor-pointer">
-                  <span className="text-xs font-semibold text-slate-200">
-                    Display in Player Navigation Menu
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={activeCategory.displayOnMenu}
-                    onChange={(e) =>
-                      handleCategoryChange({ ...activeCategory, displayOnMenu: e.target.checked })
-                    }
-                    className="w-4 h-4 accent-pink-500 rounded"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-800 cursor-pointer">
-                  <span className="text-xs font-semibold text-slate-200">
-                    Allow "None / Remove Item" Option
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={activeCategory.canRemove}
-                    onChange={(e) =>
-                      handleCategoryChange({ ...activeCategory, canRemove: e.target.checked })
-                    }
-                    className="w-4 h-4 accent-pink-500 rounded"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-800 cursor-pointer">
-                  <span className="text-xs font-semibold text-slate-200">
-                    Allow Position & Alignment Transformations
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={activeCategory.allowTransform}
-                    onChange={(e) =>
-                      handleCategoryChange({ ...activeCategory, allowTransform: e.target.checked })
-                    }
-                    className="w-4 h-4 accent-pink-500 rounded"
-                  />
-                </label>
-
-                {activeCategory.partType === 'paired' && (
-                  <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-amber-500/30 cursor-pointer">
-                    <div className="flex flex-col">
-                      <span className="text-xs font-semibold text-amber-300">
-                        Allow Inward / Outward Spacing
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        Enables horizontal spacing adjustment between paired L-R layers
-                      </span>
-                    </div>
+                {/* Toggles */}
+                <div className="space-y-2 pt-2">
+                  <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-800 cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-200">
+                      Display in Player Navigation Menu
+                    </span>
                     <input
                       type="checkbox"
-                      checked={activeCategory.allowSpacing !== false}
+                      checked={activeCategory.displayOnMenu}
                       onChange={(e) =>
-                        handleCategoryChange({ ...activeCategory, allowSpacing: e.target.checked })
+                        handleCategoryChange({ ...activeCategory, displayOnMenu: e.target.checked })
                       }
-                      className="w-4 h-4 accent-amber-500 rounded"
+                      className="w-4 h-4 accent-pink-500 rounded"
                     />
                   </label>
-                )}
+
+                  <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-800 cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-200">
+                      Allow "None / Remove Item" Option
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={activeCategory.canRemove}
+                      onChange={(e) =>
+                        handleCategoryChange({ ...activeCategory, canRemove: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-pink-500 rounded"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-800 cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-200">
+                      Allow Position & Alignment Transformations
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={activeCategory.allowTransform}
+                      onChange={(e) =>
+                        handleCategoryChange({ ...activeCategory, allowTransform: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-pink-500 rounded"
+                    />
+                  </label>
+
+                  {activeCategory.partType === 'paired' && (
+                    <label className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-amber-500/30 cursor-pointer">
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold text-amber-300">
+                          Allow Inward / Outward Spacing
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          Enables horizontal spacing adjustment between paired L-R layers
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={activeCategory.allowSpacing !== false}
+                        onChange={(e) =>
+                          handleCategoryChange({ ...activeCategory, allowSpacing: e.target.checked })
+                        }
+                        className="w-4 h-4 accent-amber-500 rounded"
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Layer Clipping Mask Configuration */}
+              <div className="space-y-4">
+                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4.5 space-y-4 shadow-sm">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-xl bg-pink-500/10 text-pink-400 border border-pink-500/20">
+                        <Scissors className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                          Layer Clipping Mask
+                          <span className="text-[10px] bg-pink-500/20 text-pink-300 px-2 py-0.5 rounded-full font-mono font-bold">
+                            Z-Layer Clipping
+                          </span>
+                        </h4>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Clip this category's graphics to the silhouette of an underlying layer.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Clipping Option Selector */}
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-xs font-semibold text-slate-300">
+                          Clip onto Category / Layer:
+                        </label>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          Layer Z-Index: #{currentCatIndex + 1} of {preset.categories.length}
+                        </span>
+                      </div>
+
+                      {isLowestLayer ? (
+                        <div className="p-3.5 bg-slate-950/80 border border-slate-800 rounded-xl text-xs text-slate-400 space-y-2">
+                          <div className="flex items-center gap-2 text-slate-200 font-bold">
+                            <Info className="w-4 h-4 text-amber-400 shrink-0" />
+                            <span>Lowest Layer (Base Z-Index)</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                            <strong className="text-pink-300">{activeCategory.name}</strong> is the lowest layer (Layer #1) in the Z-Index display order. Layers can only clip onto layers <strong className="text-slate-200">underneath</strong> them. Since nothing is under this layer, clipping is unavailable.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <select
+                            value={activeCategory.clipToCategoryId || ''}
+                            onChange={(e) => {
+                              const val = e.target.value || undefined;
+                              handleCategoryChange({
+                                ...activeCategory,
+                                clipToCategoryId: val,
+                              });
+                            }}
+                            className="w-full bg-slate-950 border border-slate-700 hover:border-pink-500/50 focus:border-pink-500 rounded-xl px-3 py-2.5 text-xs text-white font-semibold transition-colors outline-none cursor-pointer"
+                          >
+                            <option value="">None (Default - No Clipping Mask)</option>
+                            {underlyingCategories
+                              .map((cat, idx) => ({ cat, realIdx: idx }))
+                              .reverse()
+                              .map(({ cat, realIdx }) => (
+                                <option key={cat.id} value={cat.id}>
+                                  ↳ Clip onto: {cat.name} (Z-Layer #{realIdx + 1})
+                                </option>
+                              ))}
+                          </select>
+
+                          <p className="text-[10px] text-slate-400 leading-relaxed">
+                            💡 Each category can only clip those who are <strong className="text-pink-400">under it</strong> based on Z-layer display. Supports infinite chained clipping!
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Active Clipping Status Badge */}
+                    {currentClipTarget && (
+                      <div className="p-3.5 bg-gradient-to-r from-pink-500/10 to-rose-500/10 border border-pink-500/30 rounded-xl space-y-2.5 shadow-sm">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-pink-500 animate-pulse" />
+                            <span className="text-xs font-bold text-pink-300">
+                              Active Clipping Mask Applied
+                            </span>
+                          </div>
+
+                          <button
+                            onClick={() =>
+                              handleCategoryChange({ ...activeCategory, clipToCategoryId: undefined })
+                            }
+                            className="text-[11px] text-slate-400 hover:text-rose-300 underline font-semibold transition-colors"
+                          >
+                            Clear Clipping
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs bg-slate-950/80 p-2 rounded-lg border border-slate-800/80 font-mono">
+                          <span className="font-bold text-slate-200">{activeCategory.name}</span>
+                          <span className="text-pink-400">✂️ ➔</span>
+                          <span className="font-bold text-amber-300">{currentClipTarget.name}</span>
+                        </div>
+
+                        {targetClipTarget && (
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-300 pt-1.5 border-t border-pink-500/20">
+                            <span className="text-amber-400 font-bold">⛓️ Chained Clip:</span>
+                            <span>
+                              {currentClipTarget.name} is also clipped to <strong>{targetClipTarget.name}</strong> (Infinite hierarchy).
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
-
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: LAYER DISPLAY ORDER (Z-INDEX) */}
       {activeTab === 'layers' && (
@@ -546,6 +694,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               .map(({ cat, realIdx }, displayIdx) => {
                 const isTopmost = realIdx === preset.categories.length - 1;
                 const isBottommost = realIdx === 0;
+                const clipTarget = cat.clipToCategoryId
+                  ? preset.categories.find(c => c.id === cat.clipToCategoryId)
+                  : null;
 
                 return (
                   <div
@@ -556,11 +707,17 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       <span className="w-7 h-7 rounded-xl bg-pink-500/10 text-pink-400 font-mono text-xs font-extrabold flex items-center justify-center shrink-0 border border-pink-500/20 shadow-sm">
                         {displayIdx + 1}
                       </span>
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
                         <span className="text-sm font-bold text-white truncate">{cat.name}</span>
                         <span className="text-[10px] font-mono font-bold bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full border border-slate-700 shrink-0">
                           {cat.partType === 'paired' ? 'L-R Paired' : 'Standard 1-Layer'}
                         </span>
+                        {clipTarget && (
+                          <span className="text-[10px] font-semibold bg-pink-500/20 text-pink-300 border border-pink-500/30 px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
+                            <Scissors className="w-2.5 h-2.5" />
+                            <span>↳ Clipped to: {clipTarget.name}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -821,6 +978,15 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           </div>
         </div>
       )}
+
+      {/* Reset Studio Confirmation Modal */}
+      <ResetConfirmModal
+        isOpen={showResetConfirm}
+        onClose={() => setShowResetConfirm(false)}
+        onConfirm={onResetPresetToDefault}
+        resetType="studio"
+        onExportBackup={handleExportPresetJson}
+      />
     </div>
   );
 };

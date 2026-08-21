@@ -199,6 +199,7 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
 
   const pivotX = transform.pivotX ?? 0;
   const pivotY = transform.pivotY ?? 0;
+  const isPaired = category?.partType === 'paired';
 
   const handleMovePivot = (dpx: number, dpy: number) => {
     onChangeTransform({
@@ -216,7 +217,7 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
     });
   };
 
-  const presetGrid = [
+  const standardPresetGrid = [
     { label: '↖ Top-Left', px: -100, py: -100 },
     { label: '↑ Top', px: 0, py: -100 },
     { label: '↗ Top-Right', px: 100, py: -100 },
@@ -228,6 +229,20 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
     { label: '↘ Bottom-Right', px: 100, py: 100 },
   ];
 
+  const pairedPresetGrid = [
+    { label: '⊙ Center', px: 0, py: 0 },
+    { label: '👁 Eye Centers', px: 35, py: -45 },
+    { label: '✨ Iris Centers', px: 35, py: -45 },
+    { label: '〰 Eyebrows', px: 35, py: -65 },
+    { label: '👂 Ear Hinges', px: 75, py: -40 },
+    { label: '🦅 Wing Bases', px: 40, py: -20 },
+    { label: '💎 Piercings', px: 75, py: -20 },
+    { label: '↔ Spread (±50)', px: 50, py: 0 },
+    { label: '↔ Wide (±80)', px: 80, py: 0 },
+  ];
+
+  const activePresetGrid = isPaired ? pairedPresetGrid : standardPresetGrid;
+
   return (
     <div className="w-full bg-slate-900/90 p-3.5 rounded-2xl border border-slate-800 shadow-md">
       {/* Header */}
@@ -235,8 +250,13 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
         <div className="flex items-center gap-2">
           <Crosshair className="w-4 h-4 text-pink-400" />
           <span className="text-xs font-semibold text-slate-300">
-            Pivot Point Anchor ({category?.name || 'Layer'})
+            {isPaired ? 'Dual Pivot Anchors' : 'Pivot Point Anchor'} ({category?.name || 'Layer'})
           </span>
+          {isPaired && (
+            <span className="text-[10px] bg-pink-500/20 text-pink-300 border border-pink-500/30 px-2 py-0.5 rounded-full font-bold">
+              2 Mirrored Pivots
+            </span>
+          )}
         </div>
 
         <button
@@ -250,22 +270,41 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
       </div>
 
       {/* Live Numeric Readout HUD */}
-      <div className="bg-slate-950 p-2 rounded-xl border border-slate-800/80 mb-3 grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-300">
-        <EditableHudInput
-          label="Pivot X:"
-          value={pivotX}
-          suffix="px"
-          colorClass="text-pink-400"
-          onChangeValue={(newPx) => onChangeTransform({ ...transform, pivotX: newPx })}
-        />
+      <div className="bg-slate-950 p-2 rounded-xl border border-slate-800/80 mb-3 flex flex-col gap-1.5 text-[11px] font-mono text-slate-300">
+        <div className="grid grid-cols-2 gap-2">
+          <EditableHudInput
+            label={isPaired ? "Spread ±X:" : "Pivot X:"}
+            value={pivotX}
+            suffix="px"
+            colorClass="text-pink-400"
+            onChangeValue={(newPx) => onChangeTransform({ ...transform, pivotX: newPx })}
+          />
 
-        <EditableHudInput
-          label="Pivot Y:"
-          value={pivotY}
-          suffix="px"
-          colorClass="text-pink-400"
-          onChangeValue={(newPy) => onChangeTransform({ ...transform, pivotY: newPy })}
-        />
+          <EditableHudInput
+            label="Pivot Y:"
+            value={pivotY}
+            suffix="px"
+            colorClass="text-pink-400"
+            onChangeValue={(newPy) => onChangeTransform({ ...transform, pivotY: newPy })}
+          />
+        </div>
+
+        {/* Dual Pivot Info Bar for Paired Parts */}
+        {isPaired && (
+          <div className="flex items-center justify-between px-2 py-1 bg-slate-900/60 rounded-lg border border-slate-800/60 text-[10px] text-slate-400">
+            <span className="flex items-center gap-1 text-pink-400 font-bold">
+              <span className="w-3.5 h-3.5 rounded-full bg-pink-500/20 border border-pink-500/40 text-[9px] flex items-center justify-center text-pink-300">L</span>
+              (-{pivotX}, {pivotY})
+            </span>
+            <span className="text-slate-500 font-semibold">
+              ↔ Span: {Math.abs(pivotX * 2)}px
+            </span>
+            <span className="flex items-center gap-1 text-pink-400 font-bold">
+              <span className="w-3.5 h-3.5 rounded-full bg-pink-500/20 border border-pink-500/40 text-[9px] flex items-center justify-center text-pink-300">R</span>
+              (+{pivotX}, {pivotY})
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Granularity Selector */}
@@ -297,14 +336,14 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
         <div className="flex flex-col items-center justify-center bg-slate-950/80 p-3 rounded-xl border border-slate-800">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1">
             <Compass className="w-3 h-3 text-pink-400" />
-            Nudge Pivot Point
+            {isPaired ? 'Spread / Nudge 2 Pivots' : 'Nudge Pivot Point'}
           </span>
           <div className="grid grid-cols-3 gap-1.5 w-36">
             <div />
             <HoldButton
               onAction={() => handleMovePivot(0, -activeStep)}
               className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-pink-500 text-slate-200 hover:text-white flex items-center justify-center border border-slate-700 transition-all active:scale-90"
-              title={`Move Pivot Up (-${activeStep}px)`}
+              title={isPaired ? `Move Both Pivots Up (-${activeStep}px)` : `Move Pivot Up (-${activeStep}px)`}
             >
               <ArrowUp className="w-4 h-4" />
             </HoldButton>
@@ -313,18 +352,27 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
             <HoldButton
               onAction={() => handleMovePivot(-activeStep, 0)}
               className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-pink-500 text-slate-200 hover:text-white flex items-center justify-center border border-slate-700 transition-all active:scale-90"
-              title={`Move Pivot Left (-${activeStep}px)`}
+              title={isPaired ? `Pinch Pivots Inward (-${activeStep}px)` : `Move Pivot Left (-${activeStep}px)`}
             >
               <ArrowLeft className="w-4 h-4" />
             </HoldButton>
             <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center text-[9px] leading-[1.1] font-mono text-pink-400 font-bold">
-              <span>PX:{pivotX}</span>
-              <span>PY:{pivotY}</span>
+              {isPaired ? (
+                <>
+                  <span>±{pivotX}</span>
+                  <span className="text-[8px] text-slate-400">Y:{pivotY}</span>
+                </>
+              ) : (
+                <>
+                  <span>PX:{pivotX}</span>
+                  <span>PY:{pivotY}</span>
+                </>
+              )}
             </div>
             <HoldButton
               onAction={() => handleMovePivot(activeStep, 0)}
               className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-pink-500 text-slate-200 hover:text-white flex items-center justify-center border border-slate-700 transition-all active:scale-90"
-              title={`Move Pivot Right (+${activeStep}px)`}
+              title={isPaired ? `Spread Pivots Outward (+${activeStep}px)` : `Move Pivot Right (+${activeStep}px)`}
             >
               <ArrowRight className="w-4 h-4" />
             </HoldButton>
@@ -333,7 +381,7 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
             <HoldButton
               onAction={() => handleMovePivot(0, activeStep)}
               className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-pink-500 text-slate-200 hover:text-white flex items-center justify-center border border-slate-700 transition-all active:scale-90"
-              title={`Move Pivot Down (+${activeStep}px)`}
+              title={isPaired ? `Move Both Pivots Down (+${activeStep}px)` : `Move Pivot Down (+${activeStep}px)`}
             >
               <ArrowDown className="w-4 h-4" />
             </HoldButton>
@@ -344,10 +392,10 @@ export const PivotControls: React.FC<PivotControlsProps> = ({
         {/* Right Side: Quick Pivot Preset Anchors */}
         <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 flex flex-col justify-center">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2 text-center sm:text-left">
-            Quick Anchor Presets
+            {isPaired ? 'Paired Anchor Presets' : 'Quick Anchor Presets'}
           </span>
           <div className="grid grid-cols-3 gap-1.5">
-            {presetGrid.map((p) => {
+            {activePresetGrid.map((p) => {
               const isActive = pivotX === p.px && pivotY === p.py;
               return (
                 <button
