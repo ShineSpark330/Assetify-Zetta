@@ -1,4 +1,4 @@
-import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption, AnimationKeyframe } from '../types';
+import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption, AnimationKeyframe, PreviewQuality } from '../types';
 import { DEFAULT_COLORS } from '../data/defaultPreset';
 import { GifWriter } from 'omggif';
 import JSZip from 'jszip';
@@ -370,6 +370,7 @@ export interface RenderOptions {
   canvasWidth?: number;
   canvasHeight?: number;
   showPivotPoint?: boolean;
+  quality?: PreviewQuality;
 }
 
 export function generatePivotPointMarker(
@@ -470,6 +471,7 @@ export function renderAvatarSvg(
     canvasWidth = 600,
     canvasHeight = 400,
     showPivotPoint = false,
+    quality = 'high',
   } = options;
 
   if (!preset || !state) {
@@ -826,7 +828,24 @@ export function renderAvatarSvg(
     }
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${canvasWidth} ${canvasHeight}" width="100%" height="100%" style="overflow: visible;">
+  // Determine SVG rendering hints based on quality
+  let shapeRenderingAttr = 'shape-rendering="geometricPrecision"';
+  let imageRenderingStyle = '';
+  if (quality === 'lowest') {
+    shapeRenderingAttr = 'shape-rendering="crispEdges"';
+    imageRenderingStyle = 'image-rendering: pixelated;';
+  } else if (quality === 'low') {
+    shapeRenderingAttr = 'shape-rendering="optimizeSpeed"';
+    imageRenderingStyle = 'image-rendering: auto;';
+  } else if (quality === 'medium') {
+    shapeRenderingAttr = 'shape-rendering="auto"';
+    imageRenderingStyle = 'image-rendering: auto;';
+  } else if (quality === 'ultra_low') {
+    shapeRenderingAttr = 'shape-rendering="crispEdges"';
+    imageRenderingStyle = 'image-rendering: pixelated;';
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${canvasWidth} ${canvasHeight}" width="100%" height="100%" ${shapeRenderingAttr} style="overflow: visible; ${imageRenderingStyle}">
     ${defsContent}
     ${bgSvg}
     <g transform="translate(${offsetX}, ${offsetY})">

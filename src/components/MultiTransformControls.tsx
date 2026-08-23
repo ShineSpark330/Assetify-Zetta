@@ -526,12 +526,12 @@ export const MultiTransformControls: React.FC<MultiTransformControlsProps> = ({
       ) : (
         <>
           {/* Movement Step Granularity Selector */}
-          <div className="flex items-center justify-between bg-slate-950/80 px-2.5 py-1.5 rounded-xl border border-slate-800/80 text-xs">
-            <span className="text-slate-400 text-[11px] font-semibold flex items-center gap-1">
+          <div className="flex items-center justify-between flex-wrap gap-2 bg-slate-950/80 px-2.5 py-1.5 rounded-xl border border-slate-800/80 text-xs">
+            <span className="text-slate-400 text-[11px] font-semibold flex items-center gap-1 shrink-0">
               <Sliders className="w-3.5 h-3.5 text-pink-400" />
               Step Size:
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 flex-wrap">
               {[1, 2, 4, 8, 16, 32].map((stepVal) => (
                 <button
                   key={stepVal}

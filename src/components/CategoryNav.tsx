@@ -62,17 +62,17 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap ${
                 isActive
                   ? 'bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 text-white shadow-sm shadow-pink-500/20'
-                  : 'bg-slate-800/80 text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-700/80 border border-slate-700/50'
+                  : 'bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60'
               }`}
             >
-              <span className={isActive ? 'text-white' : 'text-pink-500 dark:text-pink-400'}>{icon}</span>
+              <span className={isActive ? 'text-white' : 'text-pink-400'}>{icon}</span>
               <span>{cat.name}</span>
               {cat.partType === 'paired' && (
                 <span
                   className={`text-[9px] px-1 py-0.2 rounded font-mono font-bold border transition-colors ${
                     isActive
                       ? 'bg-black/20 text-amber-200 border-amber-200/40'
-                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-400/40'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-400/40'
                   }`}
                 >
                   Paired

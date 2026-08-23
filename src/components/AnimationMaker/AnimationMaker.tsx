@@ -8,6 +8,8 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Download,
   Film,
   Sparkles,
@@ -23,8 +25,9 @@ import {
   Zap,
   ZoomIn,
   Move,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { PicrewMakerPreset, CharacterState, AnimationKeyframe, PartSelection, PartTransform } from '../../types';
+import { PicrewMakerPreset, CharacterState, AnimationKeyframe, PartSelection, PartTransform, AnimationMode, TweenEasing, PreviewQuality } from '../../types';
 import {
   renderAvatarSvg,
   exportAnimationToGif,
@@ -32,6 +35,16 @@ import {
   exportAnimationFramesZip,
   getCategoryPalette,
 } from '../../utils/imageUtils';
+import {
+  sampleKeyframeSequence,
+  generateTweenedKeyframes,
+  getKeyframeMarkers,
+  formatTimecode,
+  findKeyframeIndexNearTime,
+  insertOrUpdateKeyframeAtTime,
+  removeKeyframeAtIndex,
+  moveKeyframeToTime,
+} from '../../utils/tweenUtils';
 import { MOTION_PRESETS, MotionPresetDefinition } from './motionPresets';
 import { ColorSwatches } from '../ColorSwatches';
 import { TransformControls } from '../TransformControls';
@@ -39,6 +52,50 @@ import { MultiTransformControls, MultiTransformDelta } from '../MultiTransformCo
 import { ItemGrid } from '../ItemGrid';
 import { CategoryNav } from '../CategoryNav';
 import { VerticalSlider } from '../CanvasPreview';
+import { KeyframeTimelineRuler } from './KeyframeTimelineRuler';
+import { KeyframeMoveTransform } from './KeyframeMoveTransform';
+import { RotaryDial } from './RotaryDial';
+
+export const QUALITY_CONFIG: Record<
+  PreviewQuality,
+  { label: string; shortLabel: string; desc: string; icon: string; badgeClass: string }
+> = {
+  ultra_low: {
+    label: '5%',
+    shortLabel: '5%',
+    desc: '5% Resolution',
+    icon: '🥔',
+    badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30',
+  },
+  lowest: {
+    label: '10%',
+    shortLabel: '10%',
+    desc: '10% Resolution',
+    icon: '⚡',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+  },
+  low: {
+    label: '25%',
+    shortLabel: '25%',
+    desc: '25% Resolution',
+    icon: '🔋',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+  },
+  medium: {
+    label: '50%',
+    shortLabel: '50%',
+    desc: '50% Resolution',
+    icon: '⚖️',
+    badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+  },
+  high: {
+    label: '100%',
+    shortLabel: '100%',
+    desc: '100% Resolution',
+    icon: '✨',
+    badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
+  },
+};
 
 interface AnimationMakerProps {
   preset: PicrewMakerPreset;
@@ -50,8 +107,14 @@ interface AnimationMakerProps {
   setIsPanMode?: (val: boolean) => void;
   previewRotation?: number;
   setPreviewRotation?: (val: number) => void;
+  zoomLevel?: number;
+  setZoomLevel?: (val: number) => void;
+  panOffset?: { x: number; y: number };
+  setPanOffset?: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
   xrayMode?: boolean;
   highlightActiveLayer?: boolean;
+  previewQuality?: PreviewQuality;
+  setPreviewQuality?: (q: PreviewQuality) => void;
 }
 
 export const AnimationMaker: React.FC<AnimationMakerProps> = ({
@@ -64,9 +127,29 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   setIsPanMode,
   previewRotation = 0,
   setPreviewRotation,
+  zoomLevel: externalZoomLevel,
+  setZoomLevel: externalSetZoomLevel,
+  panOffset: externalPanOffset,
+  setPanOffset: externalSetPanOffset,
   xrayMode = false,
   highlightActiveLayer = false,
+  previewQuality: externalPreviewQuality,
+  setPreviewQuality: externalSetPreviewQuality,
 }) => {
+  const [internalPreviewQuality, setInternalPreviewQuality] = useState<PreviewQuality>(() => {
+    return (localStorage.getItem('picrew_preview_quality') as PreviewQuality) || 'high';
+  });
+
+  const previewQuality = externalPreviewQuality ?? internalPreviewQuality;
+  const setPreviewQuality = (val: PreviewQuality) => {
+    if (externalSetPreviewQuality) {
+      externalSetPreviewQuality(val);
+    } else {
+      setInternalPreviewQuality(val);
+    }
+    localStorage.setItem('picrew_preview_quality', val);
+  };
+
   // Timeline of keyframes
   const [keyframes, setKeyframes] = useState<AnimationKeyframe[]>(() => {
     // Initial 3-frame subtle breathing loop
@@ -115,10 +198,23 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   const [fps, setFps] = useState<number>(8);
   const [loop, setLoop] = useState<boolean>(true);
   const [onionSkinning, setOnionSkinning] = useState<boolean>(false);
+  const [isPlaybackExpanded, setIsPlaybackExpanded] = useState<boolean>(true);
+
+  // Animation Mode & Tweening States
+  const [animationMode, setAnimationMode] = useState<AnimationMode>('keyframe_tween');
+  const [tweenEasing, setTweenEasing] = useState<TweenEasing>('ease_in_out');
+  const [tweenInBetweens, setTweenInBetweens] = useState<number>(4);
+  const [tweenElapsedMs, setTweenElapsedMs] = useState<number>(0);
+  const [tweenedState, setTweenedState] = useState<CharacterState | null>(null);
 
   // Zoom and Pan states matching CanvasPreview
-  const [zoomLevel, setZoomLevel] = useState<number>(100);
-  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [localZoomLevel, setLocalZoomLevel] = useState<number>(100);
+  const [localPanOffset, setLocalPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const zoomLevel = externalZoomLevel !== undefined ? externalZoomLevel : localZoomLevel;
+  const setZoomLevel = externalSetZoomLevel || setLocalZoomLevel;
+  const panOffset = externalPanOffset !== undefined ? externalPanOffset : localPanOffset;
+  const setPanOffset = externalSetPanOffset || setLocalPanOffset;
+
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const panStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -143,6 +239,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   // Copied transform pose clipboard for quick keyframing
   const [copiedPose, setCopiedPose] = useState<Record<string, PartSelection> | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
+  const [presetCategoryFilter, setPresetCategoryFilter] = useState<'all' | 'expression' | 'idle' | 'action' | 'special'>('all');
 
   const showToast = (msg: string) => {
     setNotification(msg);
@@ -152,10 +249,116 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   // Safe active frame accessor
   const currentFrame = keyframes[activeFrameIndex] || keyframes[0];
   const activeCategory = preset.categories.find((c) => c.id === activeCategoryId) || preset.categories[0];
-  const activeSelection: PartSelection = currentFrame?.state?.selections?.[activeCategoryId] || {
+  const currentEffectiveState = (animationMode === 'keyframe_tween' && (isPlaying || tweenedState))
+    ? (tweenedState || currentFrame?.state)
+    : currentFrame?.state;
+
+  const activeSelection: PartSelection = currentEffectiveState?.selections?.[activeCategoryId] || {
     itemId: null,
     colorId: 'c1',
     transform: { x: 0, y: 0, scale: 1, rotation: 0, spacing: 0, flipX: false },
+  };
+
+  // Seek playhead time in milliseconds
+  const handleSeekTime = (timeMs: number) => {
+    const clampedTime = Math.max(0, Math.min(totalDurationMs, timeMs));
+    setTweenElapsedMs(clampedTime);
+    if (animationMode === 'keyframe_tween') {
+      const sample = sampleKeyframeSequence(keyframes, clampedTime, tweenEasing, loop);
+      setTweenedState(sample.state);
+      setActiveFrameIndex(sample.activeFrameIndex);
+    } else {
+      // In by_frame mode find corresponding frame
+      const markers = getKeyframeMarkers(keyframes);
+      for (let i = 0; i < markers.length; i++) {
+        if (clampedTime >= markers[i].timeMs && clampedTime <= markers[i].timeMs + markers[i].durationMs) {
+          setActiveFrameIndex(i);
+          setTweenedState(null);
+          break;
+        }
+      }
+    }
+  };
+
+  // Move keyframe to new time position along timeline (Draggable diamond marker)
+  const handleMoveKeyframe = (index: number, newTimeMs: number) => {
+    const res = moveKeyframeToTime(keyframes, index, newTimeMs);
+    setKeyframes(res.updatedKeyframes);
+    setActiveFrameIndex(res.activeIndex);
+    setTweenElapsedMs(res.newTimeMs);
+    const sample = sampleKeyframeSequence(res.updatedKeyframes, res.newTimeMs, tweenEasing, loop);
+    setTweenedState(sample.state);
+  };
+
+  // Delete keyframe in Keyframe Tween mode with confirmation support
+  const handleDeleteKeyframeKeyframeMode = (index: number) => {
+    if (keyframes.length <= 1) {
+      showToast('Animation must have at least 1 keyframe.');
+      return;
+    }
+    const res = removeKeyframeAtIndex(keyframes, index);
+    setKeyframes(res.updatedKeyframes);
+    setActiveFrameIndex(res.activeIndex);
+    setTweenedState(null);
+    showToast(`Keyframe #${index + 1} removed`);
+  };
+
+  // Add or Remove Keyframe at Current Playhead Time (Diamond Action)
+  const handleToggleKeyframeAtCurrentTime = () => {
+    const existingIdx = findKeyframeIndexNearTime(keyframes, tweenElapsedMs, 35);
+    if (existingIdx !== -1) {
+      if (keyframes.length <= 1) {
+        showToast('Animation must have at least 1 keyframe.');
+        return;
+      }
+      const res = removeKeyframeAtIndex(keyframes, existingIdx);
+      setKeyframes(res.updatedKeyframes);
+      setActiveFrameIndex(res.activeIndex);
+      setTweenedState(null);
+      showToast(`Keyframe #${existingIdx + 1} deleted`);
+    } else {
+      const curState = tweenedState || currentFrame.state;
+      const res = insertOrUpdateKeyframeAtTime(keyframes, tweenElapsedMs, curState);
+      setKeyframes(res.updatedKeyframes);
+      setActiveFrameIndex(res.activeIndex);
+      showToast(`Keyframe added at ${formatTimecode(tweenElapsedMs, fps)}!`);
+    }
+  };
+
+  // Jump to previous keyframe
+  const handleJumpPrevKeyframe = () => {
+    const markers = getKeyframeMarkers(keyframes);
+    if (markers.length <= 1) return;
+    let target = markers[markers.length - 1];
+    for (let i = markers.length - 1; i >= 0; i--) {
+      if (markers[i].timeMs < tweenElapsedMs - 25) {
+        target = markers[i];
+        break;
+      }
+    }
+    handleSeekTime(target.timeMs);
+  };
+
+  // Jump to next keyframe
+  const handleJumpNextKeyframe = () => {
+    const markers = getKeyframeMarkers(keyframes);
+    if (markers.length <= 1) return;
+    let target = markers[0];
+    for (let i = 0; i < markers.length; i++) {
+      if (markers[i].timeMs > tweenElapsedMs + 25) {
+        target = markers[i];
+        break;
+      }
+    }
+    handleSeekTime(target.timeMs);
+  };
+
+  const handleJumpToStart = () => {
+    handleSeekTime(0);
+  };
+
+  const handleJumpToEnd = () => {
+    handleSeekTime(totalDurationMs);
   };
 
   // Free Pan / Drag Handlers
@@ -187,49 +390,100 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
     } catch {}
   };
 
-  // Animation Playback Engine
+  // Animation Playback Engine (supports both discrete By Frame and smooth Keyframe Tweening)
   const playbackTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    if (!isPlaying || keyframes.length <= 1) {
-      if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
-      return;
-    }
-
-    const currentKf = keyframes[activeFrameIndex];
-    const duration = currentKf?.durationMs || Math.round(1000 / fps);
-
-    playbackTimerRef.current = setTimeout(() => {
-      setActiveFrameIndex((prevIndex) => {
-        if (prevIndex >= keyframes.length - 1) {
-          if (loop) return 0;
-          setIsPlaying(false);
-          return prevIndex;
-        }
-        return prevIndex + 1;
-      });
-    }, duration);
-
-    return () => {
-      if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
-    };
-  }, [isPlaying, activeFrameIndex, keyframes, fps, loop]);
+  const animFrameIdRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number | null>(null);
 
   // Total animation duration calculation
   const totalDurationMs = useMemo(() => {
     return keyframes.reduce((acc, kf) => acc + (kf.durationMs || 150), 0);
   }, [keyframes]);
 
+  useEffect(() => {
+    if (!isPlaying || keyframes.length <= 1) {
+      if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
+      if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
+      lastTimeRef.current = null;
+      setTweenedState(null);
+      return;
+    }
+
+    if (animationMode === 'by_frame') {
+      const currentKf = keyframes[activeFrameIndex];
+      const duration = currentKf?.durationMs || Math.round(1000 / fps);
+
+      playbackTimerRef.current = setTimeout(() => {
+        setActiveFrameIndex((prevIndex) => {
+          if (prevIndex >= keyframes.length - 1) {
+            if (loop) return 0;
+            setIsPlaying(false);
+            return prevIndex;
+          }
+          return prevIndex + 1;
+        });
+      }, duration);
+
+      return () => {
+        if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
+      };
+    } else {
+      // Keyframe Tweening Mode: Ultra-smooth 60 FPS continuous requestAnimationFrame
+      lastTimeRef.current = performance.now();
+
+      const stepTween = (currentTime: number) => {
+        if (!lastTimeRef.current) lastTimeRef.current = currentTime;
+        const delta = currentTime - lastTimeRef.current;
+        lastTimeRef.current = currentTime;
+
+        setTweenElapsedMs((prevElapsed) => {
+          let nextElapsed = prevElapsed + delta;
+          if (nextElapsed >= totalDurationMs) {
+            if (loop) {
+              nextElapsed = nextElapsed % (totalDurationMs || 1);
+            } else {
+              setIsPlaying(false);
+              setTweenedState(null);
+              return totalDurationMs;
+            }
+          }
+
+          const sample = sampleKeyframeSequence(keyframes, nextElapsed, tweenEasing, loop);
+          setTweenedState(sample.state);
+          setActiveFrameIndex(sample.activeFrameIndex);
+          return nextElapsed;
+        });
+
+        animFrameIdRef.current = requestAnimationFrame(stepTween);
+      };
+
+      animFrameIdRef.current = requestAnimationFrame(stepTween);
+
+      return () => {
+        if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
+      };
+    }
+  }, [isPlaying, activeFrameIndex, keyframes, fps, loop, animationMode, tweenEasing, totalDurationMs]);
+
+  // Effective character state for display (uses tweened state when playing in keyframe mode)
+  const effectiveDisplayState = useMemo(() => {
+    if (animationMode === 'keyframe_tween' && (isPlaying || tweenedState)) {
+      return tweenedState || currentFrame?.state;
+    }
+    return currentFrame?.state;
+  }, [animationMode, isPlaying, tweenedState, currentFrame]);
+
   // SVG Renderings matching CanvasPreview options
   const currentFrameSvg = useMemo(() => {
-    if (!currentFrame?.state) return '';
-    return renderAvatarSvg(preset, currentFrame.state, {
+    if (!effectiveDisplayState) return '';
+    return renderAvatarSvg(preset, effectiveDisplayState, {
       activeCategoryId: activeCategory?.id,
       highlightActiveLayer,
       xrayMode,
       transparentBg: false,
+      quality: previewQuality,
     });
-  }, [preset, currentFrame, activeCategory, highlightActiveLayer, xrayMode]);
+  }, [preset, effectiveDisplayState, activeCategory, highlightActiveLayer, xrayMode, previewQuality]);
 
   // Onion skin SVG (previous frame)
   const onionSkinSvg = useMemo(() => {
@@ -240,8 +494,9 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
     return renderAvatarSvg(preset, prevFrame.state, {
       transparentBg: true,
+      quality: previewQuality,
     });
-  }, [onionSkinning, keyframes, activeFrameIndex, isPlaying, preset]);
+  }, [onionSkinning, keyframes, activeFrameIndex, isPlaying, preset, previewQuality]);
 
   // Frame Mutators
   const updateActiveFrameState = (updater: (prevState: CharacterState) => CharacterState) => {
@@ -350,11 +605,19 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
   // Apply Motion Preset
   const handleApplyPreset = (presetDef: MotionPresetDefinition, mode: 'replace' | 'append') => {
-    const generated = presetDef.generate(currentFrame.state, preset);
+    // When replacing, always use the clean base avatar state (currentAvatarState)
+    // so presets don't inherit residual rotated/squashed transformations from previous frames!
+    const baseSource = mode === 'replace'
+      ? (currentAvatarState || keyframes[0]?.state || currentFrame.state)
+      : (currentFrame?.state || currentAvatarState);
+
+    const generated = presetDef.generate(baseSource, preset);
     if (mode === 'replace') {
       setKeyframes(generated);
       setActiveFrameIndex(0);
       setFps(presetDef.fps);
+      setTweenElapsedMs(0);
+      setIsPlaying(true);
       showToast(`Applied "${presetDef.name}" preset!`);
     } else {
       setKeyframes([...keyframes, ...generated]);
@@ -362,20 +625,44 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
     }
   };
 
-  // Transform changes on active frame
+  // Transform changes on active frame (with auto-keyframing in Keyframe Tween mode)
   const handleChangeTransform = (newTf: PartTransform) => {
-    updateActiveFrameState((state) => {
-      if (!state.selections[activeCategoryId]) {
-        state.selections[activeCategoryId] = {
+    if (animationMode === 'keyframe_tween') {
+      const curState = tweenedState || currentFrame.state;
+      const updatedState = JSON.parse(JSON.stringify(curState)) as CharacterState;
+      if (!updatedState.selections) updatedState.selections = {};
+      if (!updatedState.selections[activeCategoryId]) {
+        updatedState.selections[activeCategoryId] = {
           itemId: null,
           colorId: 'c1',
           transform: newTf,
         };
       } else {
-        state.selections[activeCategoryId].transform = newTf;
+        updatedState.selections[activeCategoryId].transform = newTf;
       }
-      return state;
-    });
+
+      const { updatedKeyframes, activeIndex } = insertOrUpdateKeyframeAtTime(
+        keyframes,
+        tweenElapsedMs,
+        updatedState
+      );
+      setKeyframes(updatedKeyframes);
+      setActiveFrameIndex(activeIndex);
+      setTweenedState(updatedState);
+    } else {
+      updateActiveFrameState((state) => {
+        if (!state.selections[activeCategoryId]) {
+          state.selections[activeCategoryId] = {
+            itemId: null,
+            colorId: 'c1',
+            transform: newTf,
+          };
+        } else {
+          state.selections[activeCategoryId].transform = newTf;
+        }
+        return state;
+      });
+    }
   };
 
   // Batch Multi-Layer Transform Handlers
@@ -546,9 +833,22 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   // Exporters
   const handleExportGif = async () => {
     setIsExporting(true);
-    setExportProgressText('Rendering frames & encoding GIF...');
+    setExportProgressText(
+      animationMode === 'keyframe_tween'
+        ? `Generating smooth tweened frames (${tweenInBetweens}x in-betweens) & encoding GIF...`
+        : 'Rendering frames & encoding GIF...'
+    );
     try {
-      const res = await exportAnimationToGif(preset, keyframes, {
+      const framesToExport =
+        animationMode === 'keyframe_tween'
+          ? generateTweenedKeyframes(keyframes, {
+              inBetweensPerTransition: tweenInBetweens,
+              easing: tweenEasing,
+              loop,
+            })
+          : keyframes;
+
+      const res = await exportAnimationToGif(preset, framesToExport, {
         width: 400,
         height: 400,
         loop: true,
@@ -567,9 +867,22 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
   const handleExportSpriteSheet = async () => {
     setIsExporting(true);
-    setExportProgressText('Generating horizontal sprite sheet PNG...');
+    setExportProgressText(
+      animationMode === 'keyframe_tween'
+        ? `Generating smooth tweened frames (${tweenInBetweens}x in-betweens) & sprite sheet...`
+        : 'Generating horizontal sprite sheet PNG...'
+    );
     try {
-      const res = await exportAnimationToSpriteSheet(preset, keyframes, {
+      const framesToExport =
+        animationMode === 'keyframe_tween'
+          ? generateTweenedKeyframes(keyframes, {
+              inBetweensPerTransition: tweenInBetweens,
+              easing: tweenEasing,
+              loop,
+            })
+          : keyframes;
+
+      const res = await exportAnimationToSpriteSheet(preset, framesToExport, {
         frameWidth: 256,
         frameHeight: 256,
       });
@@ -587,9 +900,22 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
   const handleExportZip = async () => {
     setIsExporting(true);
-    setExportProgressText('Zipping frame sequence PNGs...');
+    setExportProgressText(
+      animationMode === 'keyframe_tween'
+        ? `Generating smooth tweened frames (${tweenInBetweens}x in-betweens) & zipping PNGs...`
+        : 'Zipping frame sequence PNGs...'
+    );
     try {
-      await exportAnimationFramesZip(preset, keyframes, 'avatar_anim_sequence', {
+      const framesToExport =
+        animationMode === 'keyframe_tween'
+          ? generateTweenedKeyframes(keyframes, {
+              inBetweensPerTransition: tweenInBetweens,
+              easing: tweenEasing,
+              loop,
+            })
+          : keyframes;
+
+      await exportAnimationFramesZip(preset, framesToExport, 'avatar_anim_sequence', {
         frameWidth: 600,
         frameHeight: 600,
       });
@@ -606,10 +932,12 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   // Export & Import Project JSON
   const handleExportProjectJson = () => {
     const projectData = {
-      version: 1,
+      version: 2,
       title: 'Picrew Avatar Animation',
       fps,
       loop,
+      animationMode,
+      tweenEasing,
       totalDurationMs,
       keyframes,
       createdAt: new Date().toISOString(),
@@ -637,6 +965,8 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
           setKeyframes(parsed.keyframes);
           if (parsed.fps) setFps(parsed.fps);
           if (parsed.loop !== undefined) setLoop(parsed.loop);
+          if (parsed.animationMode) setAnimationMode(parsed.animationMode);
+          if (parsed.tweenEasing) setTweenEasing(parsed.tweenEasing);
           setActiveFrameIndex(0);
           showToast(`Imported ${parsed.keyframes.length} keyframes successfully!`);
         } else {
@@ -688,8 +1018,24 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 </span>
               </div>
 
-              {/* Quick Step Buttons */}
+              {/* Quick Step & Quality Buttons */}
               <div className="flex items-center gap-1 shrink-0">
+                <button
+                  id="btn-quick-toggle-quality"
+                  onClick={() => {
+                    const qualities: PreviewQuality[] = ['ultra_low', 'lowest', 'low', 'medium', 'high'];
+                    const currIdx = qualities.indexOf(previewQuality);
+                    const nextQ = qualities[(currIdx + 1) % qualities.length];
+                    setPreviewQuality(nextQ);
+                    showToast(`Preview Quality: ${QUALITY_CONFIG[nextQ]?.shortLabel || nextQ}`);
+                  }}
+                  className="px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all border bg-slate-800/90 text-slate-300 hover:text-cyan-300 hover:bg-slate-700 border-slate-700 active:scale-95 shadow-sm"
+                  title={`Click to cycle preview quality (Lowest, Low, Medium, High, Very High). Current: ${QUALITY_CONFIG[previewQuality]?.label}`}
+                >
+                  <span>{QUALITY_CONFIG[previewQuality]?.icon}</span>
+                  <span className="hidden sm:inline">{QUALITY_CONFIG[previewQuality]?.shortLabel}</span>
+                </button>
+
                 <button
                   id="btn-step-prev"
                   onClick={() =>
@@ -748,30 +1094,62 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 {/* Onion Skin Ghost Frame */}
                 {onionSkinSvg && (
                   <div
-                    className="absolute inset-0 pointer-events-none opacity-30 filter hue-rotate-180 contrast-125 z-0 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain"
+                    className="absolute inset-0 pointer-events-none opacity-30 filter hue-rotate-180 contrast-125 z-0 flex items-center justify-center"
                     style={{
                       transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoomLevel / 100}) rotate(${effectiveRotation}deg)`,
                       transformOrigin: 'center center',
                     }}
-                    dangerouslySetInnerHTML={{ __html: onionSkinSvg }}
-                  />
+                  >
+                    <div
+                      className="relative flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain"
+                      style={{
+                        width: previewQuality === 'ultra_low' ? '5%' : previewQuality === 'lowest' ? '10%' : previewQuality === 'low' ? '25%' : previewQuality === 'medium' ? '50%' : '100%',
+                        height: previewQuality === 'ultra_low' ? '5%' : previewQuality === 'lowest' ? '10%' : previewQuality === 'low' ? '25%' : previewQuality === 'medium' ? '50%' : '100%',
+                        transform: `scale(${previewQuality === 'ultra_low' ? 20 : previewQuality === 'lowest' ? 10 : previewQuality === 'low' ? 4 : previewQuality === 'medium' ? 2 : 1})`,
+                        willChange: previewQuality !== 'high' ? 'transform' : 'auto',
+                        imageRendering: previewQuality !== 'high' && previewQuality !== 'medium' ? 'pixelated' : 'auto',
+                      }}
+                      dangerouslySetInnerHTML={{ __html: onionSkinSvg }}
+                    />
+                  </div>
                 )}
 
                 {/* Active Current Frame SVG */}
                 <div
-                  className="w-full h-full flex items-center justify-center pointer-events-none [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain z-10"
+                  className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center"
                   style={{
                     transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoomLevel / 100}) rotate(${effectiveRotation}deg)`,
                     transformOrigin: 'center center',
                   }}
-                  dangerouslySetInnerHTML={{ __html: currentFrameSvg }}
-                />
+                >
+                  <div
+                    className="relative flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain"
+                    style={{
+                      width: previewQuality === 'ultra_low' ? '5%' : previewQuality === 'lowest' ? '10%' : previewQuality === 'low' ? '25%' : previewQuality === 'medium' ? '50%' : '100%',
+                      height: previewQuality === 'ultra_low' ? '5%' : previewQuality === 'lowest' ? '10%' : previewQuality === 'low' ? '25%' : previewQuality === 'medium' ? '50%' : '100%',
+                      transform: `scale(${previewQuality === 'ultra_low' ? 20 : previewQuality === 'lowest' ? 10 : previewQuality === 'low' ? 4 : previewQuality === 'medium' ? 2 : 1})`,
+                      willChange: previewQuality !== 'high' ? 'transform' : 'auto',
+                      imageRendering: previewQuality !== 'high' && previewQuality !== 'medium' ? 'pixelated' : 'auto',
+                    }}
+                    dangerouslySetInnerHTML={{ __html: currentFrameSvg }}
+                  />
+                </div>
               </div>
 
               {/* Indicator Badges for Active Modes */}
               {!hideControls && (
                 <>
                   <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none">
+                    {previewQuality !== 'high' && (
+                      <div
+                        className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold shadow-md border ${
+                          QUALITY_CONFIG[previewQuality]?.badgeClass || 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-2.5 h-2.5" />
+                        <span>{QUALITY_CONFIG[previewQuality]?.shortLabel || previewQuality}</span>
+                      </div>
+                    )}
                     {onionSkinning && (
                       <div className="flex items-center gap-1.5 bg-purple-500/90 text-white px-2.5 py-1 rounded-full text-[10px] font-bold shadow-md">
                         <Layers className="w-3 h-3" />
@@ -847,27 +1225,47 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 </>
               )}
 
-              {/* Bottom Floating Control Bar on Canvas: Play/Pause (Left), Loop / Capture (Right) */}
+              {/* Bottom Floating Control Bar on Canvas: Play/Pause + Expand Toggle (Left), Pose / Capture (Right) */}
               {!hideControls && (
                 <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-auto transition-all animate-fadeIn">
-                  {/* Play/Pause Main Action Button */}
-                  <button
-                    id="btn-play-pause-toggle"
-                    onClick={() => setIsPlaying(!isPlaying)}
-                    className={`h-10 px-3.5 rounded-xl font-bold flex items-center gap-1.5 shadow-xl transition-all active:scale-95 border ${
-                      isPlaying
-                        ? 'bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white shadow-rose-500/30 border-rose-300/30'
-                        : 'bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 shadow-cyan-500/30 border-cyan-300/30 font-extrabold'
-                    }`}
-                    title={isPlaying ? 'Pause Animation' : 'Play Animation Loop'}
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current" />
-                    )}
-                    <span className="text-xs">{isPlaying ? 'Pause' : 'Play'}</span>
-                  </button>
+                  {/* Play/Pause & Expand/Collapse Player Bar Toolbar in Green Box Area */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      id="btn-play-pause-toggle"
+                      onClick={() => setIsPlaying(!isPlaying)}
+                      className={`h-10 px-3.5 rounded-xl font-bold flex items-center gap-1.5 shadow-xl transition-all active:scale-95 border ${
+                        isPlaying
+                          ? 'bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white shadow-rose-500/30 border-rose-300/30'
+                          : 'bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 shadow-cyan-500/30 border-cyan-300/30 font-extrabold'
+                      }`}
+                      title={isPlaying ? 'Pause Animation' : 'Play Animation Loop'}
+                    >
+                      {isPlaying ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current" />
+                      )}
+                    </button>
+
+                    {/* Expand / Collapse Player Toolbar Toggle Button */}
+                    <button
+                      id="btn-toggle-playback-expand"
+                      onClick={() => setIsPlaybackExpanded(!isPlaybackExpanded)}
+                      className={`h-10 px-2 rounded-xl font-bold flex items-center justify-center gap-1 shadow-lg transition-all active:scale-95 border ${
+                        isPlaybackExpanded
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/30'
+                          : 'bg-slate-900/90 text-slate-300 border-slate-700/80 hover:bg-slate-800 hover:text-white'
+                      }`}
+                      title={isPlaybackExpanded ? 'Collapse / Hide Player Toolbar' : 'Expand Player Toolbar'}
+                      aria-label="Toggle Player Controls"
+                    >
+                      {isPlaybackExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-cyan-400" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-cyan-400" />
+                      )}
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1.5">
                     {/* Quick Apply Pose to Dress Up / Character Maker */}
@@ -899,163 +1297,241 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
             </div>
           </div>
 
-          {/* Attached Playback Toolbar directly under Canvas */}
-          <div className="w-full bg-slate-900/90 backdrop-blur-md p-2 sm:p-2.5 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-2">
-            {/* Timeline Scrub Slider with Time display */}
-            <div className="flex items-center gap-2 w-full px-1">
-              <input
-                id="timeline-scrub-slider"
-                type="range"
-                min="0"
-                max={Math.max(0, keyframes.length - 1)}
-                value={activeFrameIndex}
-                onChange={(e) => setActiveFrameIndex(parseInt(e.target.value))}
-                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-              />
-              <span className="text-[10px] font-mono text-cyan-300 font-bold shrink-0">
-                {(currentFrame?.durationMs ? currentFrame.durationMs / 1000 : 0.25).toFixed(2)}s /{' '}
-                {(totalDurationMs / 1000).toFixed(2)}s
-              </span>
-            </div>
+          {/* Attached Playback Toolbar directly under Canvas (when expanded) */}
+          {isPlaybackExpanded && (
+            <div className="w-full bg-slate-900/90 backdrop-blur-md p-2 sm:p-2.5 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-1.5 transition-all animate-fadeIn">
+              {/* Timeline Scrub Slider with Time display */}
+              <div className="flex items-center gap-2 w-full px-1">
+                <input
+                  id="timeline-scrub-slider"
+                  type="range"
+                  min="0"
+                  max={animationMode === 'keyframe_tween' ? Math.max(1, totalDurationMs) : Math.max(0, keyframes.length - 1)}
+                  step={animationMode === 'keyframe_tween' ? '10' : '1'}
+                  value={animationMode === 'keyframe_tween' ? Math.round(tweenElapsedMs) : activeFrameIndex}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    if (animationMode === 'keyframe_tween') {
+                      setTweenElapsedMs(val);
+                      const sample = sampleKeyframeSequence(keyframes, val, tweenEasing, loop);
+                      setTweenedState(sample.state);
+                      setActiveFrameIndex(sample.activeFrameIndex);
+                    } else {
+                      setActiveFrameIndex(Math.round(val));
+                      setTweenedState(null);
+                    }
+                  }}
+                  className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                />
+                <span className="text-[10px] font-mono text-cyan-300 font-bold shrink-0">
+                  {animationMode === 'keyframe_tween'
+                    ? `${(tweenElapsedMs / 1000).toFixed(2)}s / ${(totalDurationMs / 1000).toFixed(2)}s`
+                    : `${(currentFrame?.durationMs ? currentFrame.durationMs / 1000 : 0.25).toFixed(2)}s / ${(totalDurationMs / 1000).toFixed(2)}s`}
+                </span>
+              </div>
 
-            {/* Player Action Buttons */}
-            <div className="flex items-center justify-between gap-1.5 flex-wrap">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() =>
-                    setActiveFrameIndex((prev) => (prev > 0 ? prev - 1 : keyframes.length - 1))
-                  }
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all border border-slate-700 active:scale-95"
-                  title="Step Previous Frame"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
+              {/* Player Action Buttons */}
+              <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => {
+                      if (animationMode === 'keyframe_tween') {
+                        const prevIdx = activeFrameIndex > 0 ? activeFrameIndex - 1 : keyframes.length - 1;
+                        setActiveFrameIndex(prevIdx);
+                        let acc = 0;
+                        for (let i = 0; i < prevIdx; i++) acc += keyframes[i].durationMs || 150;
+                        setTweenElapsedMs(acc);
+                        setTweenedState(null);
+                      } else {
+                        setActiveFrameIndex((prev) => (prev > 0 ? prev - 1 : keyframes.length - 1));
+                      }
+                    }}
+                    className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all border border-slate-700 active:scale-95"
+                    title="Step Previous Keyframe"
+                  >
+                    <ChevronLeft className="w-3 h-3" />
+                  </button>
 
-                <button
-                  onClick={() => setIsPlaying(!isPlaying)}
-                  className={`px-3 py-1.5 rounded-lg font-bold text-xs shadow transition-all active:scale-95 flex items-center gap-1 ${
-                    isPlaying
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 font-extrabold'
-                  }`}
-                >
-                  {isPlaying ? (
-                    <Pause className="w-3.5 h-3.5 fill-current" />
+                  <button
+                    onClick={() => setIsPlaying(!isPlaying)}
+                    className={`px-2.5 py-1 rounded-lg font-bold text-[11px] shadow transition-all active:scale-95 flex items-center gap-1 ${
+                      isPlaying
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 font-extrabold'
+                    }`}
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-3 h-3 fill-current" />
+                    ) : (
+                      <Play className="w-3 h-3 fill-current" />
+                    )}
+                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      if (animationMode === 'keyframe_tween') {
+                        const nextIdx = activeFrameIndex < keyframes.length - 1 ? activeFrameIndex + 1 : 0;
+                        setActiveFrameIndex(nextIdx);
+                        let acc = 0;
+                        for (let i = 0; i < nextIdx; i++) acc += keyframes[i].durationMs || 150;
+                        setTweenElapsedMs(acc);
+                        setTweenedState(null);
+                      } else {
+                        setActiveFrameIndex((prev) => (prev < keyframes.length - 1 ? prev + 1 : 0));
+                      }
+                    }}
+                    className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all border border-slate-700 active:scale-95"
+                    title="Step Next Keyframe"
+                  >
+                    <ChevronRight className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {/* Mode Selector in Player Toolbar */}
+                  <button
+                    id="btn-quick-toggle-anim-mode"
+                    onClick={() => {
+                      const nextMode = animationMode === 'keyframe_tween' ? 'by_frame' : 'keyframe_tween';
+                      setAnimationMode(nextMode);
+                      setTweenedState(null);
+                      showToast(nextMode === 'keyframe_tween' ? 'Keyframe Tweening mode activated!' : 'By Frame (Step) mode activated!');
+                    }}
+                    className={`px-1.5 py-0.5 rounded-lg text-[9px] font-bold border transition-all flex items-center gap-1 ${
+                      animationMode === 'keyframe_tween'
+                        ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 hover:bg-amber-500/30'
+                        : 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/30'
+                    }`}
+                    title="Toggle between By Frame and Keyframe Tweening"
+                  >
+                    {animationMode === 'keyframe_tween' ? (
+                      <>
+                        <Sparkles className="w-2.5 h-2.5 text-amber-400" />
+                        <span>Tween</span>
+                      </>
+                    ) : (
+                      <>
+                        <Film className="w-2.5 h-2.5 text-cyan-400" />
+                        <span>By Frame</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    id="btn-toggle-onion-skin"
+                    onClick={() => setOnionSkinning(!onionSkinning)}
+                    className={`px-1.5 py-0.5 rounded-lg text-[9px] font-bold border transition-all flex items-center gap-1 ${
+                      onionSkinning
+                        ? 'bg-purple-950/90 border-purple-500 text-purple-300'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white'
+                    }`}
+                    title="Toggle Onion Skinning Ghost"
+                  >
+                    <Layers className="w-2.5 h-2.5" />
+                    <span>Ghost</span>
+                  </button>
+
+                  <button
+                    id="btn-toggle-loop"
+                    onClick={() => setLoop(!loop)}
+                    className={`px-1.5 py-0.5 rounded-lg text-[9px] font-bold border transition-all flex items-center gap-1 ${
+                      loop
+                        ? 'bg-cyan-950/90 border-cyan-500 text-cyan-300'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white'
+                    }`}
+                    title="Toggle Loop"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>{loop ? 'Loop' : 'Once'}</span>
+                  </button>
+
+                  {animationMode === 'by_frame' ? (
+                    <select
+                      id="fps-selector"
+                      value={fps}
+                      onChange={(e) => setFps(parseInt(e.target.value))}
+                      className="bg-slate-800 text-white font-mono font-bold text-[9px] px-1 py-0.5 rounded-lg border border-slate-700 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                    >
+                      <option value="2">2 FPS</option>
+                      <option value="4">4 FPS</option>
+                      <option value="8">8 FPS</option>
+                      <option value="12">12 FPS</option>
+                      <option value="16">16 FPS</option>
+                      <option value="24">24 FPS</option>
+                    </select>
                   ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <select
+                      id="player-easing-selector"
+                      value={tweenEasing}
+                      onChange={(e) => setTweenEasing(e.target.value as TweenEasing)}
+                      className="bg-slate-800 text-amber-300 font-mono font-bold text-[9px] px-1 py-0.5 rounded-lg border border-slate-700 focus:outline-none focus:border-amber-500 cursor-pointer"
+                      title="Tween Easing Function"
+                    >
+                      <option value="ease_in_out">Ease In-Out</option>
+                      <option value="smooth">Smooth</option>
+                      <option value="linear">Linear</option>
+                      <option value="elastic">Elastic</option>
+                      <option value="bounce">Bounce</option>
+                    </select>
                   )}
-                  <span>{isPlaying ? 'Pause' : 'Play'}</span>
-                </button>
-
-                <button
-                  onClick={() =>
-                    setActiveFrameIndex((prev) => (prev < keyframes.length - 1 ? prev + 1 : 0))
-                  }
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all border border-slate-700 active:scale-95"
-                  title="Step Next Frame"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  id="btn-toggle-onion-skin"
-                  onClick={() => setOnionSkinning(!onionSkinning)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all flex items-center gap-1 ${
-                    onionSkinning
-                      ? 'bg-purple-950/90 border-purple-500 text-purple-300'
-                      : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white'
-                  }`}
-                  title="Toggle Onion Skinning Ghost"
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>Ghost</span>
-                </button>
-
-                <button
-                  id="btn-toggle-loop"
-                  onClick={() => setLoop(!loop)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all flex items-center gap-1 ${
-                    loop
-                      ? 'bg-cyan-950/90 border-cyan-500 text-cyan-300'
-                      : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white'
-                  }`}
-                  title="Toggle Loop"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>{loop ? 'Loop' : 'Once'}</span>
-                </button>
-
-                <select
-                  id="fps-selector"
-                  value={fps}
-                  onChange={(e) => setFps(parseInt(e.target.value))}
-                  className="bg-slate-800 text-white font-mono font-bold text-[10px] px-1.5 py-1 rounded-lg border border-slate-700 focus:outline-none focus:border-cyan-500 cursor-pointer"
-                >
-                  <option value="2">2 FPS</option>
-                  <option value="4">4 FPS</option>
-                  <option value="8">8 FPS</option>
-                  <option value="12">12 FPS</option>
-                  <option value="16">16 FPS</option>
-                  <option value="24">24 FPS</option>
-                </select>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
       {/* Bottom / Right Column: Animation Studio Controls */}
       <div className="lg:col-span-7 flex flex-col flex-1 min-h-0 overflow-hidden">
         {/* Top Pinned Studio Navigation Tabs (Never scrolls away!) */}
-        <div className="flex-shrink-0 z-20 bg-slate-950 pb-1.5 border-b border-slate-800/80">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth whitespace-nowrap py-0.5">
+        <div className="flex-shrink-0 z-20 bg-slate-950 pb-1 border-b border-slate-800/80">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth whitespace-nowrap py-0.5">
             <button
               onClick={() => setActiveStudioSection('timeline')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1 ${
                 activeStudioSection === 'timeline'
-                  ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 shadow-md shadow-cyan-500/25 font-bold'
+                  ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 shadow-sm shadow-cyan-500/25 font-extrabold'
                   : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
               }`}
             >
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>Timeline ({keyframes.length} Frames)</span>
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>Timeline ({keyframes.length})</span>
             </button>
 
             <button
               onClick={() => setActiveStudioSection('presets')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1 ${
                 activeStudioSection === 'presets'
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-md shadow-amber-500/25 font-bold'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-sm shadow-amber-500/25 font-extrabold'
                   : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
               }`}
             >
-              <Zap className="w-3.5 h-3.5 shrink-0" />
-              <span>1-Click Presets</span>
+              <Zap className="w-3 h-3 shrink-0" />
+              <span>Presets</span>
             </button>
 
             <button
               onClick={() => setActiveStudioSection('pose')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1 ${
                 activeStudioSection === 'pose'
-                  ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/25 font-bold'
+                  ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/25 font-extrabold'
                   : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5 shrink-0" />
+              <Sliders className="w-3 h-3 shrink-0" />
               <span>Pose & Items</span>
             </button>
 
             <button
               onClick={() => setActiveStudioSection('export')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap transition-all flex items-center gap-1 ${
                 activeStudioSection === 'export'
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/25 font-bold'
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-sm shadow-emerald-500/25 font-extrabold'
                   : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'
               }`}
             >
-              <Download className="w-3.5 h-3.5 shrink-0" />
+              <Download className="w-3 h-3 shrink-0" />
               <span>Export</span>
             </button>
           </div>
@@ -1075,25 +1551,25 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
         {/* Independently Scrollable Workspace Area */}
         <div className="flex-1 min-h-0 overflow-y-auto pt-2.5 p-1 sm:p-2 flex flex-col gap-3 custom-scrollbar overscroll-contain touch-pan-y">
           {/* Common Action Toolbar */}
-          <div className="w-full bg-slate-900/90 backdrop-blur-md p-2 sm:p-3 rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-2 shadow-md">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="w-full bg-slate-900/90 backdrop-blur-md p-3 sm:p-4 rounded-xl border border-slate-800 flex items-center justify-between shadow-sm overflow-x-auto no-scrollbar touch-pan-x overscroll-contain scroll-smooth whitespace-nowrap">
+            <div className="flex items-center gap-2 px-1 shrink-0">
               <button
                 id="btn-capture-avatar-pose"
                 onClick={handleCaptureFromAvatar}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white font-bold text-xs shadow-md shadow-pink-500/20 active:scale-95 transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 hover:from-pink-600 hover:via-rose-600 hover:to-amber-600 text-white font-semibold text-[11px] shadow-sm shadow-pink-500/20 active:scale-95 transition-all"
                 title="Capture currently selected Dress Up avatar items and positions"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Camera className="w-4 h-4" />
                 <span>Capture Pose</span>
               </button>
 
               <button
                 id="btn-copy-pose"
                 onClick={handleCopyPose}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold text-xs border border-slate-700 active:scale-95 transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60 font-semibold text-[11px] active:scale-95 transition-all"
                 title="Copy current frame's position and scale values"
               >
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-4 h-4" />
                 <span>Copy Pose</span>
               </button>
 
@@ -1101,22 +1577,68 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 id="btn-paste-pose"
                 onClick={handlePastePose}
                 disabled={!copiedPose}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold text-xs border border-slate-700 disabled:opacity-40 active:scale-95 transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60 font-semibold text-[11px] disabled:opacity-40 active:scale-95 transition-all"
                 title="Paste copied pose to this keyframe"
               >
-                <Layers className="w-3.5 h-3.5" />
+                <Layers className="w-4 h-4" />
                 <span>Paste Pose</span>
               </button>
+
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700/60 shadow-inner ml-1">
+                <span className="text-[11px] font-semibold text-slate-300">FPS:</span>
+                <select
+                  id="toolbar-fps-selector"
+                  value={fps}
+                  onChange={(e) => setFps(parseInt(e.target.value))}
+                  className="bg-slate-900 text-cyan-300 text-[11px] font-bold px-1.5 py-1 rounded border border-slate-700/60 focus:outline-none focus:border-cyan-400 cursor-pointer font-sans"
+                  title="Global Animation Framerate"
+                >
+                  <option value="2">2 FPS</option>
+                  <option value="4">4 FPS</option>
+                  <option value="6">6 FPS</option>
+                  <option value="8">8 FPS</option>
+                  <option value="12">12 FPS</option>
+                  <option value="16">16 FPS</option>
+                  <option value="24">24 FPS</option>
+                  <option value="30">30 FPS</option>
+                </select>
+              </div>
+
+              {/* Preview Quality Selector (Action Toolbar) */}
+              <div
+                id="container-preview-quality"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700/80 rounded-lg border border-slate-700/60 transition-all text-[11px] shadow-inner ml-1"
+                title={`Preview Quality: ${QUALITY_CONFIG[previewQuality]?.desc || previewQuality}`}
+              >
+                <SlidersHorizontal className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span className="text-[11px] font-semibold text-slate-300 hidden md:inline">Quality:</span>
+                <select
+                  id="select-preview-quality"
+                  value={previewQuality}
+                  onChange={(e) => {
+                    const nextQ = e.target.value as PreviewQuality;
+                    setPreviewQuality(nextQ);
+                    showToast(`Preview Quality: ${QUALITY_CONFIG[nextQ]?.shortLabel || nextQ}`);
+                  }}
+                  className="bg-slate-900 text-cyan-300 text-[11px] font-bold px-1.5 py-1 rounded border border-slate-700/60 focus:outline-none focus:border-cyan-400 cursor-pointer font-sans"
+                >
+                  <option value="ultra_low">🥔 Ultra Low</option>
+                  <option value="lowest">⚡ Lowest</option>
+                  <option value="low">🔋 Low</option>
+                  <option value="medium">⚖️ Medium</option>
+                  <option value="high">✨ High</option>
+                </select>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-2 min-w-max px-1 shrink-0 ml-auto">
               <button
                 id="btn-export-gif"
                 onClick={handleExportGif}
                 disabled={isExporting}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-semibold text-[11px] shadow-sm shadow-amber-500/20 active:scale-95 transition-all disabled:opacity-50"
               >
-                <Film className="w-3.5 h-3.5" />
+                <Film className="w-4 h-4" />
                 <span>GIF</span>
               </button>
 
@@ -1124,9 +1646,9 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 id="btn-export-sprite-sheet"
                 onClick={handleExportSpriteSheet}
                 disabled={isExporting}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-xs border border-cyan-500/30 active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 text-cyan-300 hover:text-cyan-200 hover:bg-slate-700/80 font-semibold text-[11px] border border-cyan-500/30 active:scale-95 transition-all disabled:opacity-50"
               >
-                <Grid className="w-3.5 h-3.5" />
+                <Grid className="w-4 h-4" />
                 <span>Sprite</span>
               </button>
 
@@ -1134,27 +1656,27 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 id="btn-export-zip"
                 onClick={handleExportZip}
                 disabled={isExporting}
-                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700"
+                className="flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all"
                 title="Download all frames in a ZIP package"
               >
-                <FileArchive className="w-3.5 h-3.5" />
+                <FileArchive className="w-4 h-4" />
               </button>
 
               <button
                 id="btn-save-project-json"
                 onClick={handleExportProjectJson}
-                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700"
+                className="flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all"
                 title="Save Animation Project JSON"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4" />
               </button>
 
               <label
                 id="btn-load-project-json"
-                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 cursor-pointer"
+                className="flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all cursor-pointer"
                 title="Load Animation Project JSON"
               >
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-4 h-4" />
                 <input
                   type="file"
                   accept=".json,application/json"
@@ -1168,15 +1690,55 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
           {/* SECTION 1: KEYFRAME TIMELINE */}
           {activeStudioSection === 'timeline' && (
             <div className="w-full bg-slate-900/90 backdrop-blur-md p-3 sm:p-4 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-3">
-              <div className="flex items-center justify-between">
+              {/* Header: Title, Animation Mode Selector, and Add/Duplicate Actions */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-800/80">
                 <div className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-cyan-400" />
                   <h3 className="text-xs font-extrabold text-white">
-                    Keyframe Sequencer ({keyframes.length} Frames)
+                    Timeline Sequencer ({keyframes.length} Frames)
                   </h3>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                {/* Animation Mode Selector: By Frame vs Keyframe (Tweening) */}
+                <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 self-stretch sm:self-auto justify-center">
+                  <button
+                    id="btn-mode-by-frame"
+                    onClick={() => {
+                      setAnimationMode('by_frame');
+                      setTweenedState(null);
+                      showToast('Switched to By Frame (Flipbook) mode');
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                      animationMode === 'by_frame'
+                        ? 'bg-cyan-500 text-slate-950 shadow-md font-extrabold'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                    }`}
+                    title="Play frame-by-frame with discrete steps (classic flipbook)"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>By Frame</span>
+                  </button>
+
+                  <button
+                    id="btn-mode-keyframe-tween"
+                    onClick={() => {
+                      setAnimationMode('keyframe_tween');
+                      setTweenedState(null);
+                      showToast('Switched to Keyframe Mode (Tweening)');
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                      animationMode === 'keyframe_tween'
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-md font-extrabold'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                    }`}
+                    title="Interpolate smoothly between keyframes (tweening)"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Keyframe Mode (Tween)</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 self-end sm:self-auto">
                   <button
                     id="btn-add-frame"
                     onClick={handleAddFrame}
@@ -1196,105 +1758,214 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 </div>
               </div>
 
-              {/* Scrollable Keyframe Strip */}
-              <div className="flex items-stretch gap-3 overflow-x-auto pb-2 pt-1 custom-scrollbar w-full">
-                {keyframes.map((kf, index) => {
-                  const isActive = index === activeFrameIndex;
-                  return (
-                    <div
-                      key={kf.id || index}
-                      id={`timeline-keyframe-card-${index}`}
-                      onClick={() => setActiveFrameIndex(index)}
-                      className={`shrink-0 w-28 sm:w-32 rounded-2xl p-2.5 flex flex-col justify-between border cursor-pointer transition-all relative select-none ${
-                        isActive
-                          ? 'bg-cyan-950/60 border-cyan-400 ring-2 ring-cyan-400/30 shadow-lg shadow-cyan-950'
-                          : 'bg-slate-950 hover:bg-slate-900 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      {/* Header: Index & Controls */}
-                      <div className="flex items-center justify-between pb-1 border-b border-slate-800 text-[10px]">
-                        <span
-                          className={`font-black px-1.5 py-0.5 rounded ${
-                            isActive
-                              ? 'bg-cyan-500 text-slate-950'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          #{index + 1}
-                        </span>
+              {/* Keyframe Tweening Configuration & Interactive Motion Graphics Workspace */}
+              {animationMode === 'keyframe_tween' ? (
+                <div className="flex flex-col gap-3">
+                  {/* The Interactive Keyframe Timeline Ruler Track */}
+                  <KeyframeTimelineRuler
+                    keyframes={keyframes}
+                    currentElapsedMs={tweenElapsedMs}
+                    totalDurationMs={totalDurationMs}
+                    activeFrameIndex={activeFrameIndex}
+                    isPlaying={isPlaying}
+                    loop={loop}
+                    fps={fps}
+                    tweenEasing={tweenEasing}
+                    categories={preset.categories}
+                    activeCategoryId={activeCategoryId}
+                    onSelectCategory={(catId) => setActiveCategoryId(catId)}
+                    onSeekTime={handleSeekTime}
+                    onTogglePlay={() => setIsPlaying(!isPlaying)}
+                    onToggleLoop={() => setLoop(!loop)}
+                    onToggleKeyframeAtCurrentTime={handleToggleKeyframeAtCurrentTime}
+                    onDeleteKeyframe={handleDeleteKeyframeKeyframeMode}
+                    onMoveKeyframe={handleMoveKeyframe}
+                    onJumpPrevKeyframe={handleJumpPrevKeyframe}
+                    onJumpNextKeyframe={handleJumpNextKeyframe}
+                    onJumpToStart={handleJumpToStart}
+                    onJumpToEnd={handleJumpToEnd}
+                    onChangeEasing={(e) => setTweenEasing(e)}
+                  />
 
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleMoveFrame(index, 'left');
-                            }}
-                            disabled={index === 0}
-                            className="p-1 hover:text-white text-slate-500 disabled:opacity-20"
-                            title="Move Left"
-                          >
-                            <ChevronLeft className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleMoveFrame(index, 'right');
-                            }}
-                            disabled={index === keyframes.length - 1}
-                            className="p-1 hover:text-white text-slate-500 disabled:opacity-20"
-                            title="Move Right"
-                          >
-                            <ChevronRight className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteFrame(index);
-                            }}
-                            className="p-1 hover:text-rose-400 text-slate-500"
-                            title="Delete Frame"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Thumbnail Preview */}
-                      <div className="my-1.5 aspect-square rounded-xl bg-slate-900 border border-slate-800/80 overflow-hidden flex items-center justify-center p-0.5">
-                        <div
-                          className="w-full h-full scale-100 pointer-events-none"
-                          dangerouslySetInnerHTML={{
-                            __html: renderAvatarSvg(preset, kf.state, {
-                              transparentBg: true,
-                              canvasWidth: 300,
-                              canvasHeight: 300,
-                            }),
-                          }}
-                        />
-                      </div>
-
-                      {/* Frame Duration input */}
-                      <div
-                        className="flex items-center justify-between pt-1 border-t border-slate-800"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span className="text-[9px] text-slate-400">Duration:</span>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            step="10"
-                            min="20"
-                            max="3000"
-                            value={kf.durationMs}
-                            onChange={(e) =>
-                              handleUpdateDuration(index, parseInt(e.target.value) || 100)
-                            }
-                            className="w-12 bg-slate-800 text-right text-[10px] font-mono font-bold text-cyan-300 rounded px-1 py-0.5 border border-slate-700 focus:outline-none focus:border-cyan-400"
-                          />
-                          <span className="text-[9px] text-slate-500 font-mono">ms</span>
-                        </div>
+                  {/* Move & Transform Panel featuring the Rotary Wheel & D-Pad */}
+                  <div className="flex flex-col gap-3">
+                    <MultiTransformControls
+                      preset={preset}
+                      characterState={currentFrame.state}
+                      onBatchShiftTransform={handleBatchShiftTransform}
+                      onBatchResetTransform={handleBatchResetTransform}
+                      onSelectCategory={(catId) => setActiveCategoryId(catId)}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shrink-0">
+                      <Film className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="font-extrabold text-cyan-300">By Frame Mode (Flipbook)</div>
+                      <div className="text-[10px] text-slate-400">
+                        Plays discrete keyframe snapshots sequentially step-by-step.
                       </div>
                     </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setAnimationMode('keyframe_tween');
+                      showToast('Switched to Keyframe Mode (Tweening)');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[10px] font-bold transition-all"
+                  >
+                    Switch to Tweening ✨
+                  </button>
+                </div>
+              )}
+
+              {/* Scrollable Keyframe Strip with Tween Connectors */}
+              <div className="flex items-center gap-2.5 overflow-x-auto pb-2.5 pt-1.5 custom-scrollbar w-full">
+                {keyframes.map((kf, index) => {
+                  const isActive = index === activeFrameIndex;
+                  const hasNext = index < keyframes.length - 1 || loop;
+                  return (
+                    <React.Fragment key={kf.id || index}>
+                      <div
+                        id={`timeline-keyframe-card-${index}`}
+                        onClick={() => {
+                          setActiveFrameIndex(index);
+                          let acc = 0;
+                          for (let i = 0; i < index; i++) acc += keyframes[i].durationMs || 150;
+                          setTweenElapsedMs(acc);
+                          setTweenedState(null);
+                        }}
+                        className={`shrink-0 w-36 sm:w-40 min-w-[140px] rounded-2xl p-2.5 flex flex-col justify-between border cursor-pointer transition-all relative select-none shadow-sm ${
+                          isActive
+                            ? 'bg-cyan-50/95 dark:bg-cyan-950/60 border-cyan-500 dark:border-cyan-400 ring-2 ring-cyan-400/40 shadow-md text-slate-900 dark:text-white'
+                            : 'bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {/* Header: Index & Controls */}
+                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-slate-800 text-[10px]">
+                          <span
+                            className={`font-black px-2 py-0.5 rounded-md text-[11px] shrink-0 ${
+                              isActive
+                                ? 'bg-cyan-500 text-white shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            #{index + 1}
+                          </span>
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveFrame(index, 'left');
+                              }}
+                              disabled={index === 0}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
+                              title="Move Left"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveFrame(index, 'right');
+                              }}
+                              disabled={index === keyframes.length - 1}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
+                              title="Move Right"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteFrame(index);
+                              }}
+                              className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                              title="Delete Frame"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Thumbnail Preview */}
+                        <div className="my-2 aspect-square rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 overflow-hidden flex items-center justify-center p-0.5 shadow-inner">
+                          <div
+                            className="w-full h-full scale-100 pointer-events-none"
+                            dangerouslySetInnerHTML={{
+                              __html: renderAvatarSvg(preset, kf.state, {
+                                transparentBg: true,
+                                canvasWidth: 300,
+                                canvasHeight: 300,
+                              }),
+                            }}
+                          />
+                        </div>
+
+                        {/* Frame Duration input - Spacious, No Overlaps */}
+                        <div
+                          className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-slate-800 gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            Duration:
+                          </span>
+                          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                            <input
+                              type="number"
+                              step="10"
+                              min="20"
+                              max="3000"
+                              value={kf.durationMs}
+                              onChange={(e) =>
+                                handleUpdateDuration(index, parseInt(e.target.value) || 100)
+                              }
+                              className="w-11 bg-transparent text-right text-[11px] font-mono font-bold text-cyan-700 dark:text-cyan-300 focus:outline-none"
+                            />
+                            <span className="text-[9px] text-slate-400 dark:text-slate-500 font-mono">ms</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Visual Connector: In Tween Mode show interpolation flow */}
+                      {index < keyframes.length - 1 && (
+                        <div className="flex flex-col items-center justify-center shrink-0 px-1 select-none">
+                          {animationMode === 'keyframe_tween' ? (
+                            <div className="flex flex-col items-center gap-0.5">
+                              <div className="h-0.5 w-6 bg-gradient-to-r from-amber-500/40 via-amber-400 to-amber-500/40 rounded" />
+                              <span className="text-[8px] font-bold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/10 px-1.5 py-0.5 rounded-full border border-amber-300 dark:border-amber-500/30 whitespace-nowrap shadow-xs">
+                                〰️ Tween
+                              </span>
+                              <ChevronRight className="w-3.5 h-3.5 text-amber-500" />
+                            </div>
+                          ) : (
+                            <div className="flex items-center text-slate-400 dark:text-slate-700">
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Loop connector badge for last frame if loop is on */}
+                      {index === keyframes.length - 1 && loop && keyframes.length > 1 && (
+                        <div className="flex flex-col items-center justify-center shrink-0 px-1 select-none">
+                          {animationMode === 'keyframe_tween' ? (
+                            <div className="flex flex-col items-center gap-0.5 opacity-90 hover:opacity-100 transition-opacity">
+                              <span className="text-[8px] font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-100 dark:bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-300 dark:border-cyan-500/30 whitespace-nowrap flex items-center gap-1 shadow-xs">
+                                <RotateCcw className="w-2.5 h-2.5" /> ↻ Tween to #1
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[8px] text-slate-500 dark:text-slate-600 font-mono">↻ Loop</span>
+                          )}
+                        </div>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </div>
@@ -1304,16 +1975,46 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
           {/* SECTION 2: 1-CLICK MOTION PRESETS */}
           {activeStudioSection === 'presets' && (
             <div className="w-full bg-slate-900/90 backdrop-blur-md p-3 sm:p-4 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-extrabold text-white flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-amber-400" />
-                  <span>1-Click Motion & Physics Presets</span>
-                </h3>
-                <span className="text-[10px] text-slate-400">Instant Loops</span>
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="text-xs font-extrabold text-white flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-amber-400" />
+                    <span>1-Click Motion & Physics Presets</span>
+                  </h3>
+                  <p className="text-[10px] text-slate-400">Instant animated loops tailored to your customized avatar</p>
+                </div>
+
+                {/* Category filter pills */}
+                <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 flex-wrap">
+                  {(
+                    [
+                      { id: 'all', label: 'All Loops' },
+                      { id: 'expression', label: 'Expressions' },
+                      { id: 'idle', label: 'Idle / Bob' },
+                      { id: 'action', label: 'Action & Physics' },
+                      { id: 'special', label: 'Special / 360°' },
+                    ] as const
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      id={`btn-preset-filter-${cat.id}`}
+                      onClick={() => setPresetCategoryFilter(cat.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                        presetCategoryFilter === cat.id
+                          ? 'bg-amber-500 text-slate-950 shadow-sm'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {MOTION_PRESETS.map((presetDef) => (
+                {MOTION_PRESETS.filter(
+                  (p) => presetCategoryFilter === 'all' || p.category === presetCategoryFilter
+                ).map((presetDef) => (
                   <div
                     key={presetDef.id}
                     className="p-3 rounded-2xl bg-slate-950 border border-slate-800 hover:border-amber-500/40 transition-all flex flex-col justify-between gap-2 shadow-sm"
@@ -1335,14 +2036,15 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                       <button
                         id={`btn-apply-replace-${presetDef.id}`}
                         onClick={() => handleApplyPreset(presetDef, 'replace')}
-                        className="flex-1 py-1 px-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-[10px] shadow transition-all active:scale-95 text-center"
+                        className="flex-1 py-1.5 px-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-[10px] shadow transition-all active:scale-95 text-center flex items-center justify-center gap-1"
                       >
-                        Apply Loop
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Apply Loop</span>
                       </button>
                       <button
                         id={`btn-apply-append-${presetDef.id}`}
                         onClick={() => handleApplyPreset(presetDef, 'append')}
-                        className="py-1 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold border border-slate-700 transition-all active:scale-95"
+                        className="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold border border-slate-700 transition-all active:scale-95"
                       >
                         + Append
                       </button>
@@ -1413,23 +2115,50 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
               {/* Sub-Tab Content */}
               <div>
                 {activeEditTab === 'transform' && (
-                  <TransformControls
-                    category={activeCategory}
-                    transform={activeSelection.transform}
-                    onChangeTransform={handleChangeTransform}
-                    onResetTransform={() =>
-                      handleChangeTransform({
-                        x: 0,
-                        y: 0,
-                        scale: 1,
-                        scaleX: 1,
-                        scaleY: 1,
-                        rotation: 0,
-                        spacing: 0,
-                        flipX: false,
-                      })
-                    }
-                  />
+                  <div className="flex flex-col gap-3">
+                    {animationMode === 'keyframe_tween' ? (
+                      <KeyframeMoveTransform
+                        category={activeCategory}
+                        transform={activeSelection.transform}
+                        onChangeTransform={handleChangeTransform}
+                        onResetTransform={() =>
+                          handleChangeTransform({
+                            x: 0,
+                            y: 0,
+                            scale: 1,
+                            scaleX: 1,
+                            scaleY: 1,
+                            rotation: 0,
+                            spacing: 0,
+                            flipX: false,
+                            skewX: 0,
+                            skewY: 0,
+                            pivotX: 0,
+                            pivotY: 0,
+                          })
+                        }
+                        isKeyframeMode={true}
+                      />
+                    ) : (
+                      <TransformControls
+                        category={activeCategory}
+                        transform={activeSelection.transform}
+                        onChangeTransform={handleChangeTransform}
+                        onResetTransform={() =>
+                          handleChangeTransform({
+                            x: 0,
+                            y: 0,
+                            scale: 1,
+                            scaleX: 1,
+                            scaleY: 1,
+                            rotation: 0,
+                            spacing: 0,
+                            flipX: false,
+                          })
+                        }
+                      />
+                    )}
+                  </div>
                 )}
 
                 {activeEditTab === 'multi' && (

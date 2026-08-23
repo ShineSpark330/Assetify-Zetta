@@ -104,6 +104,10 @@ export interface PicrewMakerPreset {
   palettes: Record<string, ColorOption[]>; // categoryId -> ColorOption[]
 }
 
+export type AnimationMode = 'by_frame' | 'keyframe_tween';
+export type TweenEasing = 'linear' | 'ease_in_out' | 'smooth' | 'elastic' | 'bounce';
+export type PreviewQuality = 'ultra_low' | 'lowest' | 'low' | 'medium' | 'high';
+
 export interface AnimationKeyframe {
   id: string;
   name: string;
@@ -116,5 +120,7 @@ export interface AnimationProject {
   title: string;
   fps: number;
   loop: boolean;
+  animationMode?: AnimationMode;
+  tweenEasing?: TweenEasing;
   keyframes: AnimationKeyframe[];
 }

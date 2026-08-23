@@ -2,8 +2,8 @@ import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AssetItem, PartCategory } from '../../types';
 import { getItemBoundingBox, normalizeSvgContent, extractDataUrlFromContent } from '../../utils/imageUtils';
-import { CodePartsSplitter } from './CodePartsSplitter';
-import { Trash2, Upload, Code, Check, Eye, EyeOff, Image as ImageIcon, AlertTriangle } from 'lucide-react';
+import { formatByteSize, calculateByteSize } from '../../utils/chunkUtils';
+import { Trash2, Upload, Code, Check, Eye, EyeOff, Image as ImageIcon, AlertTriangle, Copy, RotateCcw } from 'lucide-react';
 
 interface ItemInventoryCardProps {
   item: AssetItem;
@@ -23,6 +23,7 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
   onDeleteItem,
 }) => {
   const [editingLayer, setEditingLayer] = useState<'right' | 'left' | 'single' | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const rightFileRef = useRef<HTMLInputElement>(null);
@@ -381,68 +382,123 @@ export const ItemInventoryCard: React.FC<ItemInventoryCardProps> = ({
         </div>
       </div>
 
-      {/* Expandable SVG Code Editor & Parts Splitter */}
-      {editingLayer && (
-        <div className="bg-slate-950 p-3 sm:p-4 border-t border-slate-800 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-              <Code className="w-3.5 h-3.5" />
-              Editing Raw Code for:{' '}
-              {editingLayer === 'right'
-                ? 'Right Layer'
-                : editingLayer === 'left'
-                ? 'Left Layer'
-                : 'Main Layer'}
-            </span>
-            <button
-              onClick={() => setEditingLayer(null)}
-              className="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg font-bold transition-all border border-slate-700"
-            >
-              Close Editor
-            </button>
+      {/* Expandable SVG / Image Raw Code Editor */}
+      {editingLayer && (() => {
+        const currentCode =
+          editingLayer === 'right'
+            ? item.rightImageSvg || ''
+            : editingLayer === 'left'
+            ? item.leftImageSvg || ''
+            : item.imageSvg || '';
+
+        const layerTitle =
+          editingLayer === 'right'
+            ? 'Right Layer Code'
+            : editingLayer === 'left'
+            ? 'Left Layer Code'
+            : 'Main Layer Code';
+
+        const codeByteSize = calculateByteSize(currentCode);
+
+        const handleCopyCurrent = async () => {
+          if (!currentCode) return;
+          try {
+            await navigator.clipboard.writeText(currentCode);
+            setCopiedCode(true);
+            setTimeout(() => setCopiedCode(false), 2000);
+          } catch {
+            const ta = document.createElement('textarea');
+            ta.value = currentCode;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            setCopiedCode(true);
+            setTimeout(() => setCopiedCode(false), 2000);
+          }
+        };
+
+        const handleClearCurrent = () => {
+          if (editingLayer === 'right') {
+            onUpdateItem({ ...item, rightImageSvg: '' });
+          } else if (editingLayer === 'left') {
+            onUpdateItem({ ...item, leftImageSvg: '' });
+          } else {
+            onUpdateItem({ ...item, imageSvg: '' });
+          }
+        };
+
+        const handleUpdateCurrent = (val: string) => {
+          if (editingLayer === 'right') {
+            onUpdateItem({ ...item, rightImageSvg: val });
+          } else if (editingLayer === 'left') {
+            onUpdateItem({ ...item, leftImageSvg: val });
+          } else {
+            onUpdateItem({ ...item, imageSvg: val });
+          }
+        };
+
+        return (
+          <div className="bg-slate-950 p-3 sm:p-4 border-t border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                <Code className="w-3.5 h-3.5" />
+                {layerTitle}
+                <span className="text-[10px] text-slate-500 font-mono">({formatByteSize(codeByteSize)})</span>
+              </span>
+              
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyCurrent}
+                  className="flex items-center gap-1 text-[10px] bg-slate-800 hover:bg-slate-700 text-amber-300 px-2 py-1 rounded-lg font-bold transition-all border border-slate-700 active:scale-95"
+                >
+                  {copiedCode ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-400">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+                {currentCode && (
+                  <button
+                    type="button"
+                    onClick={handleClearCurrent}
+                    className="flex items-center gap-1 text-[10px] bg-slate-800 hover:bg-rose-950 hover:text-rose-300 text-slate-400 px-2 py-1 rounded-lg font-semibold transition-all border border-slate-700"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setEditingLayer(null)}
+                  className="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg font-bold transition-all border border-slate-700"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              value={currentCode}
+              onChange={(e) => handleUpdateCurrent(e.target.value)}
+              rows={5}
+              className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs font-mono text-slate-300 focus:outline-none focus:border-amber-500 leading-relaxed resize-y"
+              placeholder="<svg viewBox='0 0 400 400'>...</svg> or filename.jpg|/9j/..."
+              spellCheck={false}
+            />
+
+            <p className="text-[10px] text-slate-500 font-mono">
+              Tip: Supports SVG markup (<code className="text-amber-400 font-bold">&lt;path&gt;</code>, <code className="text-amber-400 font-bold">&lt;g&gt;</code>) and image base64 (<code className="text-amber-400 font-bold">filename.jpg|/9j/...</code>). Use <code className="text-amber-400 font-bold">VAR_COLOR</code> for palette colors.
+            </p>
           </div>
-
-          {/* Split into parts (700KB max each) component */}
-          <CodePartsSplitter
-            value={
-              editingLayer === 'right'
-                ? item.rightImageSvg || ''
-                : editingLayer === 'left'
-                ? item.leftImageSvg || ''
-                : item.imageSvg || ''
-            }
-            onChange={(val) => {
-              if (editingLayer === 'right') {
-                onUpdateItem({ ...item, rightImageSvg: val });
-              } else if (editingLayer === 'left') {
-                onUpdateItem({ ...item, leftImageSvg: val });
-              } else {
-                onUpdateItem({ ...item, imageSvg: val });
-              }
-            }}
-            title={
-              editingLayer === 'right'
-                ? 'Right Layer Code'
-                : editingLayer === 'left'
-                ? 'Left Layer Code'
-                : 'Main Layer Code'
-            }
-            filename={
-              (editingLayer === 'right'
-                ? item.rightImageSvg?.split('|')[0]
-                : editingLayer === 'left'
-                ? item.leftImageSvg?.split('|')[0]
-                : item.imageSvg?.split('|')[0]) ||
-              `${item.name || 'item'}_${editingLayer}.jpg`
-            }
-            placeholder="<svg viewBox='0 0 400 400'>...</svg> or Screenshot_20260817.jpg|/9j/..."
-          />
-
-          <p className="text-[10px] text-slate-500 font-mono">
-            Tip: Supports SVG markup (<code className="text-amber-400 font-bold">&lt;path&gt;</code>, <code className="text-amber-400 font-bold">&lt;g&gt;</code>) and image base64 (<code className="text-amber-400 font-bold">filename.jpg|/9j/...</code>). Use <code className="text-amber-400 font-bold">VAR_COLOR</code> for palette colors.
-          </p>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Confirmation Modal for Deleting Item */}
       {isDeleting && createPortal(

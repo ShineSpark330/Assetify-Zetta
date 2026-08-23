@@ -216,4 +216,50 @@ body,
   border-color: #cbd5e1 !important;
 }
 
+/* Light Theme overrides for dark accent badges & highlighted cards */
+.light-theme [class*="bg-cyan-950"] {
+  background-color: #ecfeff !important;
+  color: #0e7490 !important;
+  border-color: #06b6d4 !important;
+}
+
+.light-theme [class*="bg-amber-950"] {
+  background-color: #fffbeb !important;
+  color: #b45309 !important;
+  border-color: #f59e0b !important;
+}
+
+.light-theme [class*="bg-rose-950"] {
+  background-color: #fff1f2 !important;
+  color: #be123c !important;
+  border-color: #f43f5e !important;
+}
+
+.light-theme [class*="bg-emerald-950"] {
+  background-color: #ecfdf5 !important;
+  color: #047857 !important;
+  border-color: #10b981 !important;
+}
+
+/* High contrast accent text in light mode */
+.light-theme .text-cyan-300,
+.light-theme .text-cyan-400 {
+  color: #0891b2 !important;
+}
+
+.light-theme .text-amber-300,
+.light-theme .text-amber-400 {
+  color: #d97706 !important;
+}
+
+.light-theme .text-emerald-300,
+.light-theme .text-emerald-400 {
+  color: #059669 !important;
+}
+
+.light-theme .text-rose-300,
+.light-theme .text-rose-400 {
+  color: #e11d48 !important;
+}
+
 

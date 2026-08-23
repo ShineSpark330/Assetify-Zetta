@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { PicrewMakerPreset, CharacterState, SavedCreation, PartTransform, AssetItem, ColorOption } from './types';
+import { PicrewMakerPreset, CharacterState, SavedCreation, PartTransform, AssetItem, ColorOption, PreviewQuality } from './types';
 import { DEFAULT_MAKER_PRESET, DEFAULT_COLORS } from './data/defaultPreset';
 import { getCategoryPalette } from './utils/imageUtils';
 import { useCharacterHistory } from './hooks/useCharacterHistory';
@@ -125,6 +125,16 @@ export function App() {
   const [hideControls, setHideControls] = useState(false);
   const [isPanMode, setIsPanMode] = useState(false);
   const [previewRotation, setPreviewRotation] = useState(0);
+  const [zoomLevel, setZoomLevel] = useState(100);
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [previewQuality, setPreviewQuality] = useState<PreviewQuality>(() => {
+    return (localStorage.getItem('picrew_preview_quality') as PreviewQuality) || 'high';
+  });
+
+  // Save preview quality preference
+  useEffect(() => {
+    localStorage.setItem('picrew_preview_quality', previewQuality);
+  }, [previewQuality]);
 
   // Save theme preference
   useEffect(() => {
@@ -733,6 +743,12 @@ export function App() {
                   setIsPanMode={setIsPanMode}
                   previewRotation={previewRotation}
                   setPreviewRotation={setPreviewRotation}
+                  zoomLevel={zoomLevel}
+                  setZoomLevel={setZoomLevel}
+                  panOffset={panOffset}
+                  setPanOffset={setPanOffset}
+                  previewQuality={previewQuality}
+                  setPreviewQuality={setPreviewQuality}
                   editSubTab={editSubTab}
                   onChangeTransform={handleChangeTransform}
                   onUndo={undo}
@@ -886,8 +902,14 @@ export function App() {
               setIsPanMode={setIsPanMode}
               previewRotation={previewRotation}
               setPreviewRotation={setPreviewRotation}
+              zoomLevel={zoomLevel}
+              setZoomLevel={setZoomLevel}
+              panOffset={panOffset}
+              setPanOffset={setPanOffset}
               xrayMode={xrayMode}
               highlightActiveLayer={highlightActiveLayer}
+              previewQuality={previewQuality}
+              setPreviewQuality={setPreviewQuality}
             />
           </div>
         )}

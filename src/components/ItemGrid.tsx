@@ -61,8 +61,8 @@ export const ItemGrid: React.FC<ItemGridProps> = ({
             onClick={() => onSelectItem(null)}
             className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center p-2 transition-all ${
               selectedItemId === null
-                ? 'border-pink-500 bg-pink-500/10 text-pink-500 dark:text-pink-400 scale-105 shadow-md shadow-pink-500/20'
-                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-100 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                ? 'border-pink-400 bg-gradient-to-tr from-pink-500 to-rose-500 text-white shadow-md'
+                : 'border-slate-700 bg-slate-800/90 hover:bg-slate-700/80 hover:border-slate-600 text-slate-300 hover:text-white'
             }`}
             title="None / Remove Part"
           >
@@ -81,13 +81,13 @@ export const ItemGrid: React.FC<ItemGridProps> = ({
               onClick={() => onSelectItem(item.id)}
               className={`relative aspect-square rounded-xl border-2 overflow-hidden flex items-center justify-center p-1.5 transition-all ${
                 isSelected
-                  ? 'border-pink-500 bg-pink-500/10 scale-105 shadow-md shadow-pink-500/25'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-100 dark:bg-slate-800/60'
+                  ? 'border-pink-400 bg-gradient-to-tr from-pink-500 to-rose-500 text-white shadow-md'
+                  : 'border-slate-700 bg-slate-800/90 hover:bg-slate-700/80 hover:border-slate-600 text-slate-300 hover:text-white'
               }`}
               title={item.name}
             >
               {isSelected && (
-                <div className="absolute top-1 right-1 z-10 w-4 h-4 rounded-full bg-pink-500 text-white flex items-center justify-center shadow-md">
+                <div className="absolute top-1 right-1 z-10 w-4 h-4 rounded-full bg-white/30 text-white flex items-center justify-center shadow-xs border border-white/60">
                   <Check className="w-3 h-3 stroke-[3]" />
                 </div>
               )}
@@ -95,16 +95,16 @@ export const ItemGrid: React.FC<ItemGridProps> = ({
               {/* Render item thumbnail SVG or image */}
               {item.thumbnailSvg ? (
                 <div
-                  className="w-full h-full flex items-center justify-center [&_svg]:max-w-full [&_svg]:max-h-full"
+                  className="w-full h-full flex items-center justify-center [&_svg]:max-w-full [&_svg]:max-h-full [&_svg]:drop-shadow-[0_1px_1px_rgba(0,0,0,0.2)]"
                   dangerouslySetInnerHTML={{ __html: item.thumbnailSvg }}
                 />
               ) : item.imageSvg ? (
                 <div
-                  className="w-full h-full flex items-center justify-center [&_svg]:max-w-full [&_svg]:max-h-full"
+                  className="w-full h-full flex items-center justify-center [&_svg]:max-w-full [&_svg]:max-h-full [&_svg]:drop-shadow-[0_1px_1px_rgba(0,0,0,0.2)]"
                   dangerouslySetInnerHTML={{ __html: item.imageSvg.replace(/VAR_COLOR/g, selectedColorHex || '#2D3436') }}
                 />
               ) : (
-                <span className="text-[10px] text-slate-300 font-medium text-center line-clamp-2">
+                <span className="text-[10px] font-medium text-center line-clamp-2">
                   {item.name}
                 </span>
               )}

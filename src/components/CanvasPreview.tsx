@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
-import { PicrewMakerPreset, CharacterState, PartCategory, SavedCreation, PartTransform } from '../types';
+import { PicrewMakerPreset, CharacterState, PartCategory, SavedCreation, PartTransform, PreviewQuality } from '../types';
 import { renderAvatarSvg } from '../utils/imageUtils';
-import { Camera, HelpCircle, Grid, Eye, EyeOff, Sparkles, Target, ZoomIn, Move, Sun, Moon, RefreshCw, RotateCcw, Crosshair, Undo2, Redo2 } from 'lucide-react';
+import { Camera, HelpCircle, Grid, Eye, EyeOff, Sparkles, Target, ZoomIn, Move, Sun, Moon, RefreshCw, RotateCcw, Crosshair, Undo2, Redo2, SlidersHorizontal } from 'lucide-react';
 
 interface CanvasPreviewProps {
   preset: PicrewMakerPreset;
@@ -19,6 +19,12 @@ interface CanvasPreviewProps {
   setIsPanMode: (val: boolean) => void;
   previewRotation: number;
   setPreviewRotation: (val: number) => void;
+  zoomLevel?: number;
+  setZoomLevel?: (val: number) => void;
+  panOffset?: { x: number; y: number };
+  setPanOffset?: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
+  previewQuality?: PreviewQuality;
+  setPreviewQuality?: (q: PreviewQuality) => void;
   editSubTab?: 'items' | 'transform' | 'pivot' | 'multi' | 'both';
   onChangeTransform?: (newTransform: PartTransform) => void;
   onUndo?: () => void;
@@ -134,6 +140,12 @@ export const CanvasPreview: React.FC<CanvasPreviewProps> = ({
   setIsPanMode,
   previewRotation,
   setPreviewRotation,
+  zoomLevel: externalZoomLevel,
+  setZoomLevel: externalSetZoomLevel,
+  panOffset: externalPanOffset,
+  setPanOffset: externalSetPanOffset,
+  previewQuality = 'high' as PreviewQuality,
+  setPreviewQuality,
   editSubTab = 'both',
   onChangeTransform,
   onUndo,
@@ -142,10 +154,14 @@ export const CanvasPreview: React.FC<CanvasPreviewProps> = ({
   canRedo = false,
 }) => {
   const canvasRef = useRef<HTMLDivElement>(null);
-  const [zoomLevel, setZoomLevel] = useState(100);
+  const [localZoomLevel, setLocalZoomLevel] = useState(100);
+  const [localPanOffset, setLocalPanOffset] = useState({ x: 0, y: 0 });
 
-  // Free Pan / Move State (Now from props)
-  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const zoomLevel = externalZoomLevel !== undefined ? externalZoomLevel : localZoomLevel;
+  const setZoomLevel = externalSetZoomLevel || setLocalZoomLevel;
+  const panOffset = externalPanOffset !== undefined ? externalPanOffset : localPanOffset;
+  const setPanOffset = externalSetPanOffset || setLocalPanOffset;
+
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const panStartRef = useRef({ x: 0, y: 0 });
@@ -186,24 +202,50 @@ export const CanvasPreview: React.FC<CanvasPreviewProps> = ({
     highlightActiveLayer,
     xrayMode,
     showPivotPoint: editSubTab === 'pivot',
+    quality: previewQuality,
   });
 
   return (
     <div className="w-full bg-slate-900/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-2 sm:gap-3">
       {/* Container Header matching CategoryNav, ItemGrid, and TransformControls format */}
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <div className="flex items-center justify-between px-1 gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-400 shrink-0" />
           <span className="text-xs font-semibold text-slate-300 shrink-0">
-            Avatar Canvas
+            Preview
           </span>
-          <span className="text-[10px] bg-pink-500/20 text-pink-300 border border-pink-500/30 px-2 py-0.5 rounded-full font-bold truncate max-w-[130px] sm:max-w-[180px]">
+          <span
+            className="text-[10px] sm:text-[11px] bg-pink-500/20 text-pink-300 border border-pink-500/30 px-2 py-0.5 rounded-full font-bold truncate max-w-[190px] sm:max-w-xs"
+            title={`Editing: ${activeCategory.name}`}
+          >
             Editing: {activeCategory.name}
           </span>
         </div>
 
-        {/* Undo & Redo History Action Buttons (Icon Only) */}
+        {/* Undo & Redo History Action Buttons & Quality Toggle */}
         <div className="flex items-center gap-1 shrink-0">
+          {setPreviewQuality && (
+            <button
+              id="btn-preview-quality-toggle"
+              onClick={() => {
+                const qualities: PreviewQuality[] = ['ultra_low', 'lowest', 'low', 'medium', 'high'];
+                const currIdx = qualities.indexOf(previewQuality);
+                const nextQ = qualities[(currIdx + 1) % qualities.length];
+                setPreviewQuality(nextQ);
+              }}
+              className="px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all border bg-slate-800/90 text-slate-300 hover:text-pink-300 hover:bg-slate-700 border-slate-700 active:scale-95 shadow-sm"
+              title={`Click to cycle preview quality. Current: ${previewQuality}`}
+            >
+              <SlidersHorizontal className="w-3 h-3 text-pink-400" />
+              <span className="hidden sm:inline">
+                {previewQuality === 'ultra_low' ? '5%' :
+                 previewQuality === 'lowest' ? '10%' :
+                 previewQuality === 'low' ? '25%' :
+                 previewQuality === 'medium' ? '50%' : '100%'}
+              </span>
+            </button>
+          )}
+
           <button
             onClick={onUndo}
             disabled={!canUndo}
@@ -264,13 +306,24 @@ export const CanvasPreview: React.FC<CanvasPreviewProps> = ({
           onPointerCancel={handlePointerUp}
         >
           <div
-            className="w-full h-full flex items-center justify-center pointer-events-none [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain"
+            className="absolute inset-0 pointer-events-none flex items-center justify-center"
             style={{
               transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoomLevel / 100}) rotate(${previewRotation}deg)`,
               transformOrigin: 'center center',
             }}
-            dangerouslySetInnerHTML={{ __html: avatarSvgContent }}
-          />
+          >
+            <div
+              className="relative flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain"
+              style={{
+                width: previewQuality === 'ultra_low' ? '5%' : previewQuality === 'lowest' ? '10%' : previewQuality === 'low' ? '25%' : previewQuality === 'medium' ? '50%' : '100%',
+                height: previewQuality === 'ultra_low' ? '5%' : previewQuality === 'lowest' ? '10%' : previewQuality === 'low' ? '25%' : previewQuality === 'medium' ? '50%' : '100%',
+                transform: `scale(${previewQuality === 'ultra_low' ? 20 : previewQuality === 'lowest' ? 10 : previewQuality === 'low' ? 4 : previewQuality === 'medium' ? 2 : 1})`,
+                willChange: previewQuality !== 'high' ? 'transform' : 'auto',
+                imageRendering: previewQuality !== 'high' && previewQuality !== 'medium' ? 'pixelated' : 'auto',
+              }}
+              dangerouslySetInnerHTML={{ __html: avatarSvgContent }}
+            />
+          </div>
         </div>
 
         {/* Indicator Badges for Active Modes (Hidden when UI controls are hidden) */}

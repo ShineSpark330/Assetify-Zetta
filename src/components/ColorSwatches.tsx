@@ -342,7 +342,7 @@ export const ColorSwatches: React.FC<ColorSwatchesProps> = ({
       )}
 
       {/* Horizontal Scrollable Swatch List */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 px-1">
+      <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-2 px-2">
         {colorList.map(c => {
           if (!c) return null;
           const isSelected = c.id === selectedColorId;
@@ -357,10 +357,10 @@ export const ColorSwatches: React.FC<ColorSwatchesProps> = ({
             <div key={c.id} className="relative group flex-shrink-0">
               <button
                 onClick={() => onSelectColor(c.id)}
-                className={`relative w-8 h-8 rounded-full border-2 transition-all flex items-center justify-center ${
+                className={`relative w-8 h-8 rounded-full transition-all flex items-center justify-center ${
                   isSelected
-                    ? 'border-pink-500 scale-110 shadow-lg shadow-pink-500/30'
-                    : 'border-slate-700 hover:border-slate-500 hover:scale-105'
+                    ? 'scale-110 ring-2 ring-pink-500 ring-offset-2 ring-offset-slate-900 border-2 border-white shadow-sm z-10'
+                    : 'border-2 border-slate-700 hover:border-slate-500 hover:scale-105'
                 }`}
                 style={{
                   backgroundColor: isTransparent ? 'transparent' : hexVal,
@@ -375,7 +375,7 @@ export const ColorSwatches: React.FC<ColorSwatchesProps> = ({
               >
                 {isSelected && (
                   <Check
-                    className={`w-4 h-4 ${
+                    className={`w-4 h-4 stroke-[3] ${
                       isTransparent || lowerHex === '#ffffff' || lowerHex === '#ffd700'
                         ? 'text-slate-900'
                         : 'text-white'
@@ -384,16 +384,16 @@ export const ColorSwatches: React.FC<ColorSwatchesProps> = ({
                 )}
               </button>
 
-              {/* Delete / Remove Tint Swatch button (available if more than 1 color and not transparent) */}
-              {onRemoveCustomColor && colorList.length > 1 && !isTransparent && (
+              {/* Delete / Remove Custom Tint Swatch button (only for user-created custom colors) */}
+              {onRemoveCustomColor && c.isCustom && !isTransparent && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setColorToDelete(c);
                   }}
-                  className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-rose-600 hover:bg-rose-700 text-white rounded-full flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-md border border-slate-900 z-10"
-                  title="Delete this tint"
+                  className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-rose-600 hover:bg-rose-700 text-white rounded-full flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-md border border-slate-900 z-20"
+                  title="Delete this custom tint"
                 >
                   <X className="w-2 h-2 stroke-[3]" />
                 </button>

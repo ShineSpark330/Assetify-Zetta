@@ -1,17 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { PicrewMakerPreset, PartCategory, AssetItem, ColorOption } from '../../types';
 import { ItemInventoryCard } from './ItemInventoryCard';
-import { CodePartsSplitter } from './CodePartsSplitter';
 import { ResetConfirmModal } from '../ResetConfirmModal';
 import {
   calculateByteSize,
   formatByteSize,
-  splitIntoParts,
-  downloadAllPartsAsZip,
-  recombineParts,
-  DEFAULT_CHUNK_SIZE_BYTES,
 } from '../../utils/chunkUtils';
-import JSZip from 'jszip';
 import {
   Sliders,
   Layers,
@@ -29,11 +23,11 @@ import {
   EyeOff,
   MoveHorizontal,
   Scissors,
-  FileArchive,
   Copy,
   Sparkles,
   Info,
   RotateCcw,
+  Code,
 } from 'lucide-react';
 
 interface CreatorStudioProps {
@@ -172,124 +166,102 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   };
 
   // Export full maker preset JSON
+  const [downloadingPresetJson, setDownloadingPresetJson] = useState(false);
+
   const handleExportPresetJson = () => {
-    const jsonStr = JSON.stringify(preset, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `picrew_maker_preset_${preset.id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      setDownloadingPresetJson(true);
+      const jsonStr = JSON.stringify(preset, null, 2);
+      const filename = `picrew_maker_preset_${preset.id || 'custom'}.json`;
+
+      // Try Blob download
+      try {
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = filename;
+        a.setAttribute('target', '_self');
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          if (document.body.contains(a)) {
+            document.body.removeChild(a);
+          }
+          URL.revokeObjectURL(url);
+        }, 2000);
+      } catch {
+        // Data URI Fallback
+        const encodedData = 'data:application/json;charset=utf-8,' + encodeURIComponent(jsonStr);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = encodedData;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          if (document.body.contains(a)) {
+            document.body.removeChild(a);
+          }
+        }, 2000);
+      }
+
+      setTimeout(() => setDownloadingPresetJson(false), 1500);
+    } catch (err) {
+      console.error('Download error:', err);
+      setDownloadingPresetJson(false);
+    }
   };
 
-  // Export split maker preset JSON parts as ZIP (700KB max per part)
-  const [isExportingPartsZip, setIsExportingPartsZip] = useState(false);
+  const [copiedPresetJson, setCopiedPresetJson] = useState(false);
   const [importStatus, setImportStatus] = useState<{ success: boolean; message: string } | null>(null);
 
   const presetJsonString = useMemo(() => JSON.stringify(preset, null, 2), [preset]);
   const presetByteCount = useMemo(() => calculateByteSize(presetJsonString), [presetJsonString]);
 
-  const handleExportPresetPartsZip = async () => {
-    setIsExportingPartsZip(true);
+  const handleCopyPresetJson = async () => {
     try {
-      const splitRes = splitIntoParts(presetJsonString, DEFAULT_CHUNK_SIZE_BYTES);
-      await downloadAllPartsAsZip(splitRes.parts, `picrew_maker_preset_${preset.id}`, {
-        presetId: preset.id,
-        presetName: preset.title || 'Picrew Preset',
-      });
-    } catch (err) {
-      console.error('Error exporting parts zip:', err);
-    } finally {
-      setIsExportingPartsZip(false);
+      await navigator.clipboard.writeText(presetJsonString);
+      setCopiedPresetJson(true);
+      setTimeout(() => setCopiedPresetJson(false), 2000);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = presetJsonString;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedPresetJson(true);
+      setTimeout(() => setCopiedPresetJson(false), 2000);
     }
   };
 
-  // Import maker preset (Single JSON, ZIP parts bundle, or multiple part text files)
-  const handleImportPresetFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Import maker preset JSON file
+  const handleImportPresetFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     setImportStatus(null);
+    const file = files[0];
 
-    try {
-      const firstFile = files[0];
-
-      // Case 1: ZIP Archive containing split parts
-      if (firstFile.name.endsWith('.zip') || firstFile.type === 'application/zip' || firstFile.type === 'application/x-zip-compressed') {
-        const zip = await JSZip.loadAsync(firstFile);
-        const partFiles: { name: string; content: string }[] = [];
-
-        for (const [filename, fileObj] of Object.entries(zip.files)) {
-          if (!fileObj.dir && !filename.includes('manifest.json') && !filename.startsWith('__MACOSX')) {
-            const content = await fileObj.async('text');
-            partFiles.push({ name: filename, content });
-          }
-        }
-
-        if (partFiles.length === 0) {
-          throw new Error('No valid preset parts found inside zip archive.');
-        }
-
-        // Sort files in natural order (part_01, part_02, etc.)
-        partFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-        const mergedJson = recombineParts(partFiles.map(p => p.content));
-        const imported = JSON.parse(mergedJson);
+    const reader = new FileReader();
+    reader.onload = event => {
+      try {
+        const imported = JSON.parse(event.target?.result as string);
         if (imported.categories && imported.items) {
           onUpdatePreset(imported);
-          setImportStatus({ success: true, message: `Successfully assembled and imported ${partFiles.length} parts from ZIP!` });
+          setImportStatus({ success: true, message: `Successfully loaded preset "${imported.title || file.name}"!` });
         } else {
-          throw new Error('Assembled JSON is missing categories or items.');
+          setImportStatus({ success: false, message: 'Invalid preset format: missing categories or items.' });
         }
-        return;
+      } catch {
+        setImportStatus({ success: false, message: 'Invalid JSON file syntax. Please select a valid .json file.' });
       }
-
-      // Case 2: Multiple split .txt or .json files selected
-      if (files.length > 1) {
-        const fileList: File[] = Array.from(files);
-        fileList.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-
-        const texts = await Promise.all(
-          fileList.map((f: File) => {
-            return new Promise<string>((res) => {
-              const r = new FileReader();
-              r.onload = ev => res((ev.target?.result as string) || '');
-              r.readAsText(f);
-            });
-          })
-        );
-
-        const mergedJson = recombineParts(texts);
-        const imported = JSON.parse(mergedJson);
-        if (imported.categories && imported.items) {
-          onUpdatePreset(imported);
-          setImportStatus({ success: true, message: `Successfully assembled ${files.length} parts into preset!` });
-        } else {
-          throw new Error('Merged parts do not form a valid Picrew preset.');
-        }
-        return;
-      }
-
-      // Case 3: Single JSON file
-      const reader = new FileReader();
-      reader.onload = event => {
-        try {
-          const imported = JSON.parse(event.target?.result as string);
-          if (imported.categories && imported.items) {
-            onUpdatePreset(imported);
-            setImportStatus({ success: true, message: 'Picrew preset JSON successfully loaded!' });
-          } else {
-            setImportStatus({ success: false, message: 'Invalid preset structure: missing categories or items.' });
-          }
-        } catch {
-          setImportStatus({ success: false, message: 'Invalid JSON file syntax.' });
-        }
-      };
-      reader.readAsText(firstFile);
-    } catch (err: any) {
-      console.error('Import error:', err);
-      setImportStatus({ success: false, message: err.message || 'Failed to import preset.' });
-    }
+    };
+    reader.readAsText(file);
+    // Reset file input value so same file can be re-selected if needed
+    e.target.value = '';
   };
 
   return (
@@ -851,16 +823,16 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
       {/* TAB 5: IMPORT / EXPORT PRESET */}
       {activeTab === 'export' && (
         <div className="bg-slate-950 p-6 rounded-2xl border border-slate-800 space-y-6">
-          {/* Export Preset Package Section */}
+          {/* Export Preset Section */}
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <Download className="w-4 h-4 text-amber-400" />
-                  <span>Export Preset Package</span>
+                  <span>Export Preset (JSON)</span>
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Download or copy your full Picrew maker configuration as a single JSON or split into chunks of 700 KB max each.
+                  Download or copy your complete avatar creator configuration as a standard JSON preset.
                 </p>
               </div>
               <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20">
@@ -868,41 +840,69 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               </span>
             </div>
 
-            {/* Export Buttons */}
+            {/* Export Action Buttons */}
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={handleExportPresetJson}
-                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition-all"
+                disabled={downloadingPresetJson}
+                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition-all disabled:opacity-75 active:scale-95"
               >
-                <Download className="w-4 h-4" />
-                <span>Download Full Preset JSON</span>
+                {downloadingPresetJson ? (
+                  <>
+                    <Check className="w-4 h-4 text-slate-950" />
+                    <span>Downloading Preset...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    <span>Download Preset JSON</span>
+                  </>
+                )}
               </button>
 
               <button
-                onClick={handleExportPresetPartsZip}
-                disabled={isExportingPartsZip}
-                className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-xl border border-amber-500/30 transition-all shadow-md disabled:opacity-50"
+                onClick={handleCopyPresetJson}
+                className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-xl border border-slate-700 transition-all shadow-md active:scale-95"
               >
-                <FileArchive className="w-4 h-4" />
-                <span>{isExportingPartsZip ? 'Packaging Zip...' : 'Download Split Parts .ZIP (700KB max each)'}</span>
+                {copiedPresetJson ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-400" />
+                    <span className="text-emerald-400">Copied to Clipboard!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>Copy JSON Code</span>
+                  </>
+                )}
               </button>
             </div>
 
-            {/* Split Parts Code Inspector */}
-            <div className="pt-2">
-              <CodePartsSplitter
+            {/* JSON Code Inspector */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-slate-400 font-mono">
+                <span className="flex items-center gap-1.5 text-amber-400 font-bold min-w-0">
+                  <Code className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate max-w-[240px] sm:max-w-md">picrew_maker_preset_{preset.id}.json</span>
+                </span>
+                <span className="shrink-0 text-slate-400 text-[11px] self-start sm:self-auto">
+                  {preset.categories.length} categories • {preset.items.length} items
+                </span>
+              </div>
+              <textarea
                 value={presetJsonString}
-                onChange={(newJsonStr) => {
+                onChange={(e) => {
                   try {
-                    const parsed = JSON.parse(newJsonStr);
+                    const parsed = JSON.parse(e.target.value);
                     if (parsed.categories && parsed.items) {
                       onUpdatePreset(parsed);
                     }
                   } catch {}
                 }}
-                title="Picrew Maker Preset Package"
-                filename={`picrew_maker_preset_${preset.id}.json`}
+                rows={12}
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 focus:outline-none focus:border-amber-500 leading-relaxed resize-y"
                 placeholder="{ categories: [...], items: [...] }"
+                spellCheck={false}
               />
             </div>
           </div>
@@ -912,10 +912,10 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Upload className="w-4 h-4 text-pink-400" />
-                <span>Import Preset (Single JSON, Split Parts ZIP, or Multiple .txt Files)</span>
+                <span>Import Preset (JSON)</span>
               </h3>
               <p className="text-xs text-slate-400">
-                Load an existing preset JSON, a ZIP bundle of split parts (700KB max), or multi-select individual chunk text files.
+                Load an existing preset JSON file (.json) to restore or apply character creator configurations.
               </p>
             </div>
 
@@ -938,11 +938,10 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
             <label className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 cursor-pointer shadow-md transition-all">
               <Upload className="w-4 h-4 text-amber-400" />
-              <span>Choose Preset File(s) / .ZIP Archive</span>
+              <span>Choose Preset File (.json)</span>
               <input
                 type="file"
-                multiple
-                accept=".json,.zip,.txt,application/json,application/zip"
+                accept=".json,application/json"
                 onChange={handleImportPresetFiles}
                 className="hidden"
               />
