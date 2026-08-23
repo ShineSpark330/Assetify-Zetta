@@ -1268,6 +1268,212 @@ async function renderFrameToCanvas(
   });
 }
 
+function writeUint16LE(arr: Uint8Array, offset: number, val: number) {
+  arr[offset] = val & 0xff;
+  arr[offset + 1] = (val >> 8) & 0xff;
+}
+
+function writeUint24LE(arr: Uint8Array, offset: number, val: number) {
+  arr[offset] = val & 0xff;
+  arr[offset + 1] = (val >> 8) & 0xff;
+  arr[offset + 2] = (val >> 16) & 0xff;
+}
+
+function writeUint32LE(arr: Uint8Array, offset: number, val: number) {
+  arr[offset] = val & 0xff;
+  arr[offset + 1] = (val >> 8) & 0xff;
+  arr[offset + 2] = (val >> 16) & 0xff;
+  arr[offset + 3] = (val >>> 24) & 0xff;
+}
+
+function writeFourCC(arr: Uint8Array, offset: number, fourCC: string) {
+  for (let i = 0; i < 4; i++) {
+    arr[offset + i] = fourCC.charCodeAt(i);
+  }
+}
+
+function createWebPChunk(fourCC: string, payload: Uint8Array): Uint8Array {
+  const isOdd = payload.length % 2 !== 0;
+  const totalLength = 8 + payload.length + (isOdd ? 1 : 0);
+  const chunk = new Uint8Array(totalLength);
+  writeFourCC(chunk, 0, fourCC);
+  writeUint32LE(chunk, 4, payload.length);
+  chunk.set(payload, 8);
+  if (isOdd) {
+    chunk[totalLength - 1] = 0;
+  }
+  return chunk;
+}
+
+function extractWebPFrameSubchunks(frameWebpBytes: Uint8Array): Uint8Array[] {
+  if (frameWebpBytes.length < 12) return [];
+  const header = String.fromCharCode(...frameWebpBytes.subarray(0, 4));
+  const format = String.fromCharCode(...frameWebpBytes.subarray(8, 12));
+  if (header !== 'RIFF' || format !== 'WEBP') {
+    return [];
+  }
+
+  const subchunks: Uint8Array[] = [];
+  let offset = 12;
+  while (offset + 8 <= frameWebpBytes.length) {
+    const chunkFourCC = String.fromCharCode(...frameWebpBytes.subarray(offset, offset + 4));
+    const chunkSize =
+      frameWebpBytes[offset + 4] |
+      (frameWebpBytes[offset + 5] << 8) |
+      (frameWebpBytes[offset + 6] << 16) |
+      ((frameWebpBytes[offset + 7] << 24) >>> 0);
+
+    const chunkTotalSize = 8 + chunkSize + (chunkSize % 2 !== 0 ? 1 : 0);
+    if (offset + chunkTotalSize > frameWebpBytes.length) {
+      if (chunkFourCC === 'VP8 ' || chunkFourCC === 'VP8L' || chunkFourCC === 'ALPH') {
+        subchunks.push(frameWebpBytes.subarray(offset));
+      }
+      break;
+    }
+
+    if (chunkFourCC === 'VP8 ' || chunkFourCC === 'VP8L' || chunkFourCC === 'ALPH') {
+      subchunks.push(frameWebpBytes.subarray(offset, offset + chunkTotalSize));
+    }
+
+    offset += chunkTotalSize;
+  }
+
+  return subchunks;
+}
+
+/**
+ * Exports an animation sequence to an Animated WebP file (.webp) with full 32-bit color and alpha transparency.
+ */
+export async function exportAnimationToWebp(
+  preset: PicrewMakerPreset,
+  keyframes: AnimationKeyframe[],
+  options: {
+    width?: number;
+    height?: number;
+    quality?: number;
+    transparentBg?: boolean;
+    loop?: boolean;
+  } = {}
+): Promise<{ url: string; blob: Blob; size: number }> {
+  if (!keyframes || keyframes.length === 0) {
+    throw new Error('No keyframes provided for WebP export.');
+  }
+
+  const width = options.width || 400;
+  const height = options.height || 400;
+  const quality = options.quality ?? 0.92;
+  const transparentBg = !!options.transparentBg;
+
+  const frameDataList: { subchunks: Uint8Array[]; durationMs: number }[] = [];
+  let hasAlpha = transparentBg;
+
+  for (const kf of keyframes) {
+    const cvs = await renderFrameToCanvas(preset, kf.state, width, height, transparentBg);
+    const webpBlob = await new Promise<Blob>((resolve, reject) => {
+      cvs.toBlob(
+        (b) => {
+          if (b) resolve(b);
+          else reject(new Error('Failed to encode frame into WebP format.'));
+        },
+        'image/webp',
+        quality
+      );
+    });
+
+    const webpBuffer = new Uint8Array(await webpBlob.arrayBuffer());
+    const subchunks = extractWebPFrameSubchunks(webpBuffer);
+    if (subchunks.length === 0) {
+      throw new Error('Unable to extract WebP frame payload from canvas.');
+    }
+
+    for (const sc of subchunks) {
+      const fourcc = String.fromCharCode(...sc.subarray(0, 4));
+      if (fourcc === 'ALPH' || fourcc === 'VP8L') {
+        hasAlpha = true;
+      }
+    }
+
+    frameDataList.push({
+      subchunks,
+      durationMs: Math.max(10, Math.round(kf.durationMs || 100)),
+    });
+  }
+
+  // VP8X Chunk (10 bytes payload)
+  const vp8xPayload = new Uint8Array(10);
+  vp8xPayload[0] = (hasAlpha ? 0x10 : 0x00) | 0x02; // bit 1: ANIM, bit 4: Alpha
+  const wMinus1 = width - 1;
+  const hMinus1 = height - 1;
+  writeUint24LE(vp8xPayload, 4, wMinus1);
+  writeUint24LE(vp8xPayload, 7, hMinus1);
+  const vp8xChunk = createWebPChunk('VP8X', vp8xPayload);
+
+  // ANIM Chunk (6 bytes payload)
+  const animPayload = new Uint8Array(6);
+  // BGRA = 0, 0, 0, 0 (transparent)
+  // Loop count: uint16 LE -> 0 for infinite loop
+  const animChunk = createWebPChunk('ANIM', animPayload);
+
+  // ANMF Chunks for each frame
+  const anmfChunks: Uint8Array[] = [];
+  for (const frame of frameDataList) {
+    let subchunksLength = 0;
+    for (const sc of frame.subchunks) {
+      subchunksLength += sc.length;
+    }
+
+    const anmfPayload = new Uint8Array(16 + subchunksLength);
+    // Frame X = 0 (uint24 LE)
+    writeUint24LE(anmfPayload, 0, 0);
+    // Frame Y = 0 (uint24 LE)
+    writeUint24LE(anmfPayload, 3, 0);
+    // Frame Width - 1 (uint24 LE)
+    writeUint24LE(anmfPayload, 6, wMinus1);
+    // Frame Height - 1 (uint24 LE)
+    writeUint24LE(anmfPayload, 9, hMinus1);
+    // Frame Duration (uint24 LE)
+    writeUint24LE(anmfPayload, 12, frame.durationMs);
+    // Frame Flags: bit 1 = 1 (do not blend, overwrite frame area)
+    anmfPayload[15] = 0x02;
+
+    let offset = 16;
+    for (const sc of frame.subchunks) {
+      anmfPayload.set(sc, offset);
+      offset += sc.length;
+    }
+
+    anmfChunks.push(createWebPChunk('ANMF', anmfPayload));
+  }
+
+  // Assemble RIFF file
+  let totalChunksSize = vp8xChunk.length + animChunk.length;
+  for (const chunk of anmfChunks) {
+    totalChunksSize += chunk.length;
+  }
+
+  const riffHeader = new Uint8Array(12);
+  writeFourCC(riffHeader, 0, 'RIFF');
+  writeUint32LE(riffHeader, 4, 4 + totalChunksSize);
+  writeFourCC(riffHeader, 8, 'WEBP');
+
+  const fullFile = new Uint8Array(12 + totalChunksSize);
+  fullFile.set(riffHeader, 0);
+  let pos = 12;
+  fullFile.set(vp8xChunk, pos);
+  pos += vp8xChunk.length;
+  fullFile.set(animChunk, pos);
+  pos += animChunk.length;
+  for (const chunk of anmfChunks) {
+    fullFile.set(chunk, pos);
+    pos += chunk.length;
+  }
+
+  const webpBlob = new Blob([fullFile], { type: 'image/webp' });
+  const webpUrl = URL.createObjectURL(webpBlob);
+
+  return { url: webpUrl, blob: webpBlob, size: webpBlob.size };
+}
+
 /**
  * Exports an animation sequence to an animated GIF using GifWriter.
  */
@@ -1297,17 +1503,11 @@ export async function exportAnimationToGif(
     renderedCanvases.push(cvs);
   }
 
-  // Buffer sizing: 400x400 * 3 + 2048 per frame
+  // Buffer sizing
   const bufferSize = width * height * 4 * renderedCanvases.length + 65536;
   const buffer = new Uint8Array(bufferSize);
 
-  // Determine global or initial palette from first frame
-  const firstCtx = renderedCanvases[0].getContext('2d', { willReadFrequently: true })!;
-  const firstData = firstCtx.getImageData(0, 0, width, height);
-  const firstIndexed = rgbaToIndexed(firstData.data, width, height, transparentBg);
-
   const gifWriter = new GifWriter(buffer, width, height, {
-    palette: firstIndexed.palette,
     loop,
   });
 
@@ -1318,8 +1518,8 @@ export async function exportAnimationToGif(
     const imgData = ctx.getImageData(0, 0, width, height);
     const { palette, indexedPixels, transparentIndex } = rgbaToIndexed(imgData.data, width, height, transparentBg);
 
-    // GIF delay in 100ths of a second (10ms = 1 delay unit)
-    const delayInCentiseconds = Math.max(1, Math.round((kf.durationMs || 150) / 10));
+    // GIF delay in 100ths of a second (10ms = 1 delay unit, min 2 = 20ms)
+    const delayInCentiseconds = Math.max(2, Math.round((kf.durationMs || 100) / 10));
 
     gifWriter.addFrame(0, 0, width, height, indexedPixels as unknown as number[], {
       palette,

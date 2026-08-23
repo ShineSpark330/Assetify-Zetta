@@ -30,6 +30,7 @@ import {
 import { PicrewMakerPreset, CharacterState, AnimationKeyframe, PartSelection, PartTransform, AnimationMode, TweenEasing, PreviewQuality } from '../../types';
 import {
   renderAvatarSvg,
+  exportAnimationToWebp,
   exportAnimationToGif,
   exportAnimationToSpriteSheet,
   exportAnimationFramesZip,
@@ -232,8 +233,11 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   // Export states
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportProgressText, setExportProgressText] = useState<string>('');
+  const [exportedWebpUrl, setExportedWebpUrl] = useState<string | null>(null);
+  const [exportedWebpSize, setExportedWebpSize] = useState<number | null>(null);
   const [exportedGifUrl, setExportedGifUrl] = useState<string | null>(null);
   const [exportedSpriteUrl, setExportedSpriteUrl] = useState<string | null>(null);
+  const [activeExportTab, setActiveExportTab] = useState<'webp' | 'gif' | 'sprite'>('webp');
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
 
   // Copied transform pose clipboard for quick keyframing
@@ -831,6 +835,44 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   };
 
   // Exporters
+  const handleExportWebp = async () => {
+    setIsExporting(true);
+    setExportProgressText(
+      animationMode === 'keyframe_tween'
+        ? `Generating smooth tweened frames (${tweenInBetweens}x in-betweens) & encoding WebP...`
+        : 'Rendering frames & encoding Animated WebP...'
+    );
+    try {
+      const framesToExport =
+        animationMode === 'keyframe_tween'
+          ? generateTweenedKeyframes(keyframes, {
+              inBetweensPerTransition: tweenInBetweens,
+              easing: tweenEasing,
+              loop,
+            })
+          : keyframes;
+
+      const res = await exportAnimationToWebp(preset, framesToExport, {
+        width: 400,
+        height: 400,
+        quality: 0.92,
+        transparentBg: false,
+        loop: true,
+      });
+      setExportedWebpUrl(res.url);
+      setExportedWebpSize(res.size);
+      setActiveExportTab('webp');
+      setShowExportModal(true);
+      showToast('Animated WebP rendered successfully!');
+    } catch (err: any) {
+      console.error(err);
+      showToast(`Failed to export WebP: ${err.message}`);
+    } finally {
+      setIsExporting(false);
+      setExportProgressText('');
+    }
+  };
+
   const handleExportGif = async () => {
     setIsExporting(true);
     setExportProgressText(
@@ -854,6 +896,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
         loop: true,
       });
       setExportedGifUrl(res.url);
+      setActiveExportTab('gif');
       setShowExportModal(true);
       showToast('GIF rendered successfully!');
     } catch (err: any) {
@@ -1633,12 +1676,23 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
             <div className="flex items-center gap-2 min-w-max px-1 shrink-0 ml-auto">
               <button
+                id="btn-export-webp"
+                onClick={handleExportWebp}
+                disabled={isExporting}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-bold text-[11px] shadow-sm shadow-cyan-500/20 active:scale-95 transition-all disabled:opacity-50"
+                title="Render and export Animated WebP (32-bit True Color)"
+              >
+                <Film className="w-4 h-4" />
+                <span>Export WEBP</span>
+              </button>
+
+              <button
                 id="btn-export-gif"
                 onClick={handleExportGif}
                 disabled={isExporting}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-semibold text-[11px] shadow-sm shadow-amber-500/20 active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center gap-1 px-2.5 py-2 rounded-lg bg-slate-800/80 text-amber-300 hover:text-amber-200 hover:bg-slate-700/80 font-semibold text-[11px] border border-amber-500/30 active:scale-95 transition-all disabled:opacity-50"
+                title="Render legacy GIF"
               >
-                <Film className="w-4 h-4" />
                 <span>GIF</span>
               </button>
 
@@ -2196,29 +2250,62 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
           {/* SECTION 4: EXPORT SUITE */}
           {activeStudioSection === 'export' && (
             <div className="w-full bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-4">
-              <h3 className="text-xs font-extrabold text-white flex items-center gap-2">
-                <Download className="w-4 h-4 text-emerald-400" />
-                <span>Export & Packaging Suite</span>
-              </h3>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-extrabold text-white flex items-center gap-2">
+                  <Download className="w-4 h-4 text-emerald-400" />
+                  <span>Export & Packaging Suite</span>
+                </h3>
+                <span className="text-[10px] text-cyan-400 font-mono font-bold bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-500/20">
+                  Recommended: WebP Animation
+                </span>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Primary Card: Animated WebP */}
+                <div className="p-3.5 rounded-2xl bg-gradient-to-b from-slate-950 to-cyan-950/20 border-2 border-cyan-500/40 flex flex-col justify-between gap-3 shadow-lg shadow-cyan-950/30">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Film className="w-4 h-4 text-cyan-400" />
+                        <span>Animated WebP (.webp)</span>
+                      </div>
+                      <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950">
+                        Best Quality
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 mt-1.5 leading-relaxed">
+                      Exports 32-bit true color animated WebP with smooth frame interpolation, crisp line art, and compact file size.
+                    </p>
+                  </div>
+                  <button
+                    id="btn-render-webp"
+                    onClick={handleExportWebp}
+                    disabled={isExporting}
+                    className="w-full py-2.5 bg-gradient-to-r from-cyan-500 via-teal-400 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                  >
+                    <Film className="w-4 h-4" />
+                    <span>Render & Download WEBP</span>
+                  </button>
+                </div>
+
+                {/* Card 2: Animated GIF */}
                 <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3">
                   <div>
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
                       <Film className="w-4 h-4 text-amber-400" />
-                      <span>Animated GIF Image</span>
+                      <span>Animated GIF Image (.gif)</span>
                     </div>
                     <p className="text-[10px] text-slate-400 mt-1">
-                      Exports high-quality animated GIF looping smoothly with accurate frame timings.
+                      Legacy 256-color animated GIF with per-frame color palette for older forums and platforms.
                     </p>
                   </div>
                   <button
                     onClick={handleExportGif}
                     disabled={isExporting}
-                    className="w-full py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs rounded-xl shadow transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-xl border border-slate-700 transition-all active:scale-95 flex items-center justify-center gap-1.5"
                   >
-                    <Film className="w-3.5 h-3.5" />
-                    <span>Render & Download GIF</span>
+                    <Film className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Render GIF Image</span>
                   </button>
                 </div>
 
@@ -2235,7 +2322,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                   <button
                     onClick={handleExportSpriteSheet}
                     disabled={isExporting}
-                    className="w-full py-2 bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-bold text-xs rounded-xl shadow transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-xs rounded-xl border border-slate-700 transition-all active:scale-95 flex items-center justify-center gap-1.5"
                   >
                     <Grid className="w-3.5 h-3.5" />
                     <span>Generate Sprite Sheet</span>
@@ -2262,7 +2349,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                   </button>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3">
+                <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3 sm:col-span-2">
                   <div>
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
                       <Download className="w-4 h-4 text-emerald-400" />
@@ -2301,11 +2388,11 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
       {/* EXPORT PREVIEW MODAL */}
       {showExportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-slate-900 border-2 border-cyan-500/50 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white flex flex-col max-h-[90vh] overflow-y-auto">
+          <div className="bg-slate-900 border-2 border-cyan-500/50 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white flex flex-col max-h-[90vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Film className="w-5 h-5 text-cyan-400" />
-                <h3 className="text-base font-bold">Animation Render Ready!</h3>
+                <h3 className="text-base font-bold text-white">Animation Render Ready!</h3>
               </div>
               <button
                 onClick={() => setShowExportModal(false)}
@@ -2315,20 +2402,109 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
               </button>
             </div>
 
-            {exportedGifUrl && (
+            {/* Format switcher tabs if multiple exported */}
+            {(exportedWebpUrl || exportedGifUrl || exportedSpriteUrl) && (
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+                {exportedWebpUrl && (
+                  <button
+                    onClick={() => setActiveExportTab('webp')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                      activeExportTab === 'webp'
+                        ? 'bg-cyan-500 text-slate-950 shadow-md'
+                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Animated WEBP</span>
+                    <span className="text-[9px] px-1 py-0.2 rounded bg-cyan-900 text-cyan-200 uppercase font-mono">
+                      Recommended
+                    </span>
+                  </button>
+                )}
+                {exportedGifUrl && (
+                  <button
+                    onClick={() => setActiveExportTab('gif')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                      activeExportTab === 'gif'
+                        ? 'bg-amber-500 text-slate-950 shadow-md'
+                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <span>GIF</span>
+                  </button>
+                )}
+                {exportedSpriteUrl && (
+                  <button
+                    onClick={() => setActiveExportTab('sprite')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                      activeExportTab === 'sprite'
+                        ? 'bg-purple-500 text-slate-950 shadow-md'
+                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Grid className="w-3.5 h-3.5" />
+                    <span>Sprite Sheet</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* WEBP View */}
+            {activeExportTab === 'webp' && exportedWebpUrl && (
               <div className="space-y-3">
-                <h4 className="text-xs font-bold text-cyan-300">Animated GIF:</h4>
-                <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                    <span>Animated WEBP:</span>
+                  </h4>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 font-bold border border-slate-700">
+                      32-Bit True Color
+                    </span>
+                    {exportedWebpSize && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-bold border border-slate-700">
+                        {(exportedWebpSize / 1024).toFixed(1)} KB
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center min-h-64">
+                  <img
+                    src={exportedWebpUrl}
+                    alt="Animated Avatar WebP"
+                    className="max-h-64 rounded-xl shadow-lg object-contain"
+                  />
+                </div>
+                <a
+                  href={exportedWebpUrl}
+                  download="avatar_animation.webp"
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-cyan-500 via-teal-400 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-black text-xs rounded-xl shadow-lg transition-all active:scale-95"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download .WEBP</span>
+                </a>
+              </div>
+            )}
+
+            {/* GIF View */}
+            {activeExportTab === 'gif' && exportedGifUrl && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-amber-300">Animated GIF:</h4>
+                  <span className="text-[10px] text-slate-400 font-mono px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">
+                    256 Colors
+                  </span>
+                </div>
+                <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center min-h-64">
                   <img
                     src={exportedGifUrl}
                     alt="Animated Avatar GIF"
-                    className="max-h-64 rounded-xl shadow-lg"
+                    className="max-h-64 rounded-xl shadow-lg object-contain"
                   />
                 </div>
                 <a
                   href={exportedGifUrl}
                   download="avatar_animation.gif"
-                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-extrabold text-xs rounded-xl shadow-lg transition-all"
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-xs rounded-xl shadow-lg transition-all active:scale-95"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download .GIF</span>
@@ -2336,9 +2512,10 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
               </div>
             )}
 
-            {exportedSpriteUrl && (
-              <div className="space-y-3 pt-2 border-t border-slate-800">
-                <h4 className="text-xs font-bold text-cyan-300">Sprite Sheet (PNG Strip):</h4>
+            {/* Sprite Sheet View */}
+            {activeExportTab === 'sprite' && exportedSpriteUrl && (
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold text-purple-300">Sprite Sheet (PNG Strip):</h4>
                 <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 overflow-x-auto flex items-center">
                   <img
                     src={exportedSpriteUrl}
@@ -2349,7 +2526,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 <a
                   href={exportedSpriteUrl}
                   download="avatar_spritesheet.png"
-                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-xs rounded-xl shadow-lg transition-all"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-400 hover:to-indigo-400 text-white font-extrabold text-xs rounded-xl shadow-lg transition-all active:scale-95"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download Sprite Sheet PNG</span>
