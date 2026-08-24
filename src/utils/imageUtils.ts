@@ -2,6 +2,7 @@ import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCatego
 import { DEFAULT_COLORS } from '../data/defaultPreset';
 import { GifWriter } from 'omggif';
 import JSZip from 'jszip';
+import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 
 /**
  * Converts a hex color string to RGB object.
@@ -855,7 +856,7 @@ export function renderAvatarSvg(
   </svg>`;
 }
 
-export type ExportFormat = 'png' | 'jpg' | 'webp' | 'gif' | 'svg';
+export type ExportFormat = 'webp' | 'mp4' | 'gif' | 'png' | 'jpg' | 'svg';
 
 export interface ExportImageOptions {
   format?: ExportFormat;
@@ -873,6 +874,315 @@ export interface ExportResult {
   extension: string;
   width: number;
   height: number;
+}
+
+/**
+ * Exports a static canvas to an MP4 video clip (defaults to 3 seconds at 30 fps).
+ */
+export async function exportCanvasToMp4(
+  canvas: HTMLCanvasElement,
+  options: {
+    durationSec?: number;
+    fps?: number;
+    bitrate?: number;
+  } = {}
+): Promise<{ url: string; blob: Blob; width: number; height: number; size: number }> {
+  // H.264 requires even dimensions
+  let width = canvas.width;
+  let height = canvas.height;
+  if (width % 2 !== 0) width -= 1;
+  if (height % 2 !== 0) height -= 1;
+
+  let sourceCanvas = canvas;
+  if (width !== canvas.width || height !== canvas.height) {
+    const adj = document.createElement('canvas');
+    adj.width = width;
+    adj.height = height;
+    const adjCtx = adj.getContext('2d');
+    if (adjCtx) {
+      adjCtx.drawImage(canvas, 0, 0, width, height);
+      sourceCanvas = adj;
+    }
+  }
+
+  const durationSec = options.durationSec || 3;
+  const fps = options.fps || 30;
+  const totalFrames = Math.max(1, Math.round(durationSec * fps));
+
+  // Method 1: WebCodecs VideoEncoder + mp4-muxer
+  if (typeof VideoEncoder !== 'undefined') {
+    try {
+      const muxer = new Muxer({
+        target: new ArrayBufferTarget(),
+        video: {
+          codec: 'avc',
+          width,
+          height,
+          frameRate: fps,
+        },
+        fastStart: 'in-memory',
+      });
+
+      let encodeError: any = null;
+      const videoEncoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: (e) => {
+          encodeError = e;
+        },
+      });
+
+      videoEncoder.configure({
+        codec: 'avc1.42001f', // H.264 Baseline Profile Level 3.1
+        width,
+        height,
+        bitrate: options.bitrate || 2_500_000,
+        framerate: fps,
+      });
+
+      const frameDurationMicros = Math.round(1_000_000 / fps);
+      for (let i = 0; i < totalFrames; i++) {
+        const timestamp = i * frameDurationMicros;
+        const videoFrame = new VideoFrame(sourceCanvas, {
+          timestamp,
+          duration: frameDurationMicros,
+        });
+        videoEncoder.encode(videoFrame, { keyFrame: i === 0 || i % (fps * 2) === 0 });
+        videoFrame.close();
+      }
+
+      await videoEncoder.flush();
+      videoEncoder.close();
+
+      if (encodeError) throw encodeError;
+
+      muxer.finalize();
+      const buffer = muxer.target.buffer;
+      const blob = new Blob([buffer], { type: 'video/mp4' });
+      const url = URL.createObjectURL(blob);
+      return { url, blob, width, height, size: blob.size };
+    } catch (e) {
+      console.warn('WebCodecs VideoEncoder failed, falling back to MediaRecorder:', e);
+    }
+  }
+
+  // Method 2: MediaRecorder fallback
+  return new Promise((resolve, reject) => {
+    try {
+      const stream = sourceCanvas.captureStream(fps);
+      const mimeTypes = [
+        'video/mp4;codecs=avc1',
+        'video/mp4',
+        'video/webm;codecs=h264',
+        'video/webm;codecs=vp9',
+        'video/webm',
+      ];
+      const selectedMime = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+
+      const recorder = new MediaRecorder(stream, selectedMime ? { mimeType: selectedMime } : undefined);
+      const chunks: Blob[] = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        resolve({ url, blob, width, height, size: blob.size });
+      };
+
+      recorder.onerror = (err) => reject(err);
+
+      recorder.start(50);
+
+      // Force canvas updates to pump frames into stream
+      const sCtx = sourceCanvas.getContext('2d');
+      const startT = performance.now();
+      const timer = setInterval(() => {
+        if (sCtx) {
+          const px = sCtx.getImageData(0, 0, 1, 1);
+          sCtx.putImageData(px, 0, 0);
+        }
+        if (performance.now() - startT >= durationSec * 1000) {
+          clearInterval(timer);
+          recorder.stop();
+        }
+      }, 1000 / fps);
+    } catch (fallbackErr) {
+      reject(fallbackErr);
+    }
+  });
+}
+
+/**
+ * Exports an animation keyframe sequence to an MP4 video file.
+ */
+export async function exportAnimationToMp4(
+  preset: PicrewMakerPreset,
+  keyframes: AnimationKeyframe[],
+  options: {
+    width?: number;
+    height?: number;
+    fps?: number;
+    loopCount?: number;
+    transparentBg?: boolean;
+    bitrate?: number;
+  } = {}
+): Promise<{ url: string; blob: Blob; size: number; width: number; height: number }> {
+  if (!keyframes || keyframes.length === 0) {
+    throw new Error('No keyframes provided for MP4 export.');
+  }
+
+  let width = options.width || 400;
+  let height = options.height || 400;
+  if (width % 2 !== 0) width -= 1;
+  if (height % 2 !== 0) height -= 1;
+
+  const transparentBg = !!options.transparentBg;
+  const loopCount = Math.max(1, options.loopCount || 3);
+  const targetFps = options.fps || 30;
+
+  // Pre-render all keyframe canvases
+  const frameCanvases: { canvas: HTMLCanvasElement; durationMs: number }[] = [];
+  for (const kf of keyframes) {
+    const cvs = await renderFrameToCanvas(preset, kf.state, width, height, transparentBg);
+    frameCanvases.push({
+      canvas: cvs,
+      durationMs: Math.max(10, kf.durationMs || 100),
+    });
+  }
+
+  // Method 1: WebCodecs VideoEncoder + mp4-muxer
+  if (typeof VideoEncoder !== 'undefined') {
+    try {
+      const muxer = new Muxer({
+        target: new ArrayBufferTarget(),
+        video: {
+          codec: 'avc',
+          width,
+          height,
+          frameRate: targetFps,
+        },
+        fastStart: 'in-memory',
+      });
+
+      let encodeError: any = null;
+      const videoEncoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: (e) => {
+          encodeError = e;
+        },
+      });
+
+      videoEncoder.configure({
+        codec: 'avc1.42001f',
+        width,
+        height,
+        bitrate: options.bitrate || 2_500_000,
+        framerate: targetFps,
+      });
+
+      let currentTimestampMicros = 0;
+
+      for (let loop = 0; loop < loopCount; loop++) {
+        for (let f = 0; f < frameCanvases.length; f++) {
+          const { canvas, durationMs } = frameCanvases[f];
+          const frameDurationMicros = Math.round(durationMs * 1000);
+          const numSubFrames = Math.max(1, Math.round((durationMs / 1000) * targetFps));
+          const subDurationMicros = Math.round(frameDurationMicros / numSubFrames);
+
+          for (let s = 0; s < numSubFrames; s++) {
+            const videoFrame = new VideoFrame(canvas, {
+              timestamp: currentTimestampMicros,
+              duration: subDurationMicros,
+            });
+            const isKey = currentTimestampMicros === 0 || (f === 0 && s === 0);
+            videoEncoder.encode(videoFrame, { keyFrame: isKey });
+            videoFrame.close();
+            currentTimestampMicros += subDurationMicros;
+          }
+        }
+      }
+
+      await videoEncoder.flush();
+      videoEncoder.close();
+
+      if (encodeError) throw encodeError;
+
+      muxer.finalize();
+      const buffer = muxer.target.buffer;
+      const blob = new Blob([buffer], { type: 'video/mp4' });
+      const url = URL.createObjectURL(blob);
+      return { url, blob, size: blob.size, width, height };
+    } catch (e) {
+      console.warn('WebCodecs VideoEncoder failed for animation, falling back to MediaRecorder:', e);
+    }
+  }
+
+  // Method 2: MediaRecorder fallback
+  return new Promise((resolve, reject) => {
+    try {
+      const playbackCanvas = document.createElement('canvas');
+      playbackCanvas.width = width;
+      playbackCanvas.height = height;
+      const pCtx = playbackCanvas.getContext('2d');
+      if (!pCtx) {
+        throw new Error('Canvas 2D context null');
+      }
+
+      const stream = playbackCanvas.captureStream(targetFps);
+      const mimeTypes = [
+        'video/mp4;codecs=avc1',
+        'video/mp4',
+        'video/webm;codecs=h264',
+        'video/webm',
+      ];
+      const selectedMime = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+
+      const recorder = new MediaRecorder(stream, selectedMime ? { mimeType: selectedMime } : undefined);
+      const chunks: Blob[] = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        resolve({ url, blob, size: blob.size, width, height });
+      };
+
+      recorder.onerror = (err) => reject(err);
+
+      recorder.start(50);
+
+      let loopIdx = 0;
+      let frameIdx = 0;
+
+      const renderNext = () => {
+        if (loopIdx >= loopCount) {
+          recorder.stop();
+          return;
+        }
+
+        const curr = frameCanvases[frameIdx];
+        pCtx.clearRect(0, 0, width, height);
+        pCtx.drawImage(curr.canvas, 0, 0);
+
+        frameIdx++;
+        if (frameIdx >= frameCanvases.length) {
+          frameIdx = 0;
+          loopIdx++;
+        }
+
+        setTimeout(renderNext, curr.durationMs);
+      };
+
+      renderNext();
+    } catch (err) {
+      reject(err);
+    }
+  });
 }
 
 /**
@@ -1117,6 +1427,27 @@ export async function exportToFormat(
             width: finalWidth,
             height: finalHeight,
           });
+          return;
+        }
+
+        // --- MP4 Video Export ---
+        if (format === 'mp4') {
+          try {
+            const mp4Result = await exportCanvasToMp4(canvas, {
+              durationSec: 3,
+              fps: 30,
+            });
+            resolve({
+              url: mp4Result.url,
+              blob: mp4Result.blob,
+              mimeType: 'video/mp4',
+              extension: 'mp4',
+              width: mp4Result.width,
+              height: mp4Result.height,
+            });
+          } catch (mp4Err) {
+            reject(mp4Err);
+          }
           return;
         }
 

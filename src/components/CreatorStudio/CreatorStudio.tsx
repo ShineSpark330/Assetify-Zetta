@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { PicrewMakerPreset, PartCategory, AssetItem, ColorOption } from '../../types';
+import { PicrewMakerPreset, PartCategory, AssetItem, ColorOption, CharacterState } from '../../types';
 import { ItemInventoryCard } from './ItemInventoryCard';
 import { ResetConfirmModal } from '../ResetConfirmModal';
 import {
@@ -34,12 +34,16 @@ interface CreatorStudioProps {
   preset: PicrewMakerPreset;
   onUpdatePreset: (newPreset: PicrewMakerPreset) => void;
   onResetPresetToDefault: () => void;
+  characterState?: CharacterState;
+  onUpdateCharacterState?: (state: CharacterState) => void;
 }
 
 export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   preset,
   onUpdatePreset,
   onResetPresetToDefault,
+  characterState,
+  onUpdateCharacterState,
 }) => {
   const [activeTab, setActiveTab] = useState<'parts' | 'layers' | 'items' | 'colors' | 'export'>('parts');
   const [selectedCatId, setSelectedCatId] = useState<string>(preset.categories[0]?.id || 'eyes');
@@ -165,13 +169,71 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     });
   };
 
-  // Export full maker preset JSON
+  // Export full maker preset JSON with selections, move/scale/pivot transforms, and move multiple
   const [downloadingPresetJson, setDownloadingPresetJson] = useState(false);
+  const [importStatus, setImportStatus] = useState<{ success: boolean; message: string } | null>(null);
+
+  // Construct complete export payload containing preset config, selected items, move/scale/pivot transforms, and move multiple
+  const exportPayload = useMemo((): PicrewMakerPreset => {
+    const selectedItems: Record<string, string | null> = {};
+    const selectedColors: Record<string, string> = {};
+    const transforms: Record<string, any> = {};
+
+    (preset.categories || []).forEach(cat => {
+      const sel = characterState?.selections?.[cat.id];
+      selectedItems[cat.id] = sel?.itemId ?? null;
+      selectedColors[cat.id] = sel?.colorId ?? (cat.defaultColorId || preset.palettes?.[cat.id]?.[0]?.id || 'skin-1');
+      transforms[cat.id] = {
+        x: sel?.transform?.x ?? 0,
+        y: sel?.transform?.y ?? 0,
+        scale: sel?.transform?.scale ?? 1,
+        ...(sel?.transform?.scaleX !== undefined ? { scaleX: sel.transform.scaleX } : {}),
+        ...(sel?.transform?.scaleY !== undefined ? { scaleY: sel.transform.scaleY } : {}),
+        pivotX: sel?.transform?.pivotX ?? 0,
+        pivotY: sel?.transform?.pivotY ?? 0,
+        rotation: sel?.transform?.rotation ?? 0,
+        ...(sel?.transform?.symmetricRotation !== undefined ? { symmetricRotation: sel.transform.symmetricRotation } : {}),
+        spacing: sel?.transform?.spacing ?? 0,
+        flipX: sel?.transform?.flipX ?? false,
+        ...(sel?.transform?.flipY !== undefined ? { flipY: sel.transform.flipY } : {}),
+        ...(sel?.transform?.skewX !== undefined ? { skewX: sel.transform.skewX } : {}),
+        ...(sel?.transform?.skewY !== undefined ? { skewY: sel.transform.skewY } : {}),
+      };
+    });
+
+    const equippedCatIds = Object.keys(selectedItems).filter(id => selectedItems[id] !== null);
+
+    const moveMultiple = {
+      selectedCategoryIds: equippedCatIds.length > 0 ? equippedCatIds : (preset.categories || []).map(c => c.id),
+      categoryTransforms: transforms,
+    };
+
+    return {
+      ...preset,
+      selectedItems,
+      selectedColors,
+      transforms,
+      moveMultiple,
+      characterState: characterState || {
+        selections: {},
+        backgroundColor: '#F7D6B3',
+        backgroundPattern: 'solid',
+      },
+      defaultCharacterState: characterState || {
+        selections: {},
+        backgroundColor: '#F7D6B3',
+        backgroundPattern: 'solid',
+      },
+    };
+  }, [preset, characterState]);
+
+  const presetJsonString = useMemo(() => JSON.stringify(exportPayload, null, 2), [exportPayload]);
+  const presetByteCount = useMemo(() => calculateByteSize(presetJsonString), [presetJsonString]);
 
   const handleExportPresetJson = () => {
     try {
       setDownloadingPresetJson(true);
-      const jsonStr = JSON.stringify(preset, null, 2);
+      const jsonStr = JSON.stringify(exportPayload, null, 2);
       const filename = `picrew_maker_preset_${preset.id || 'custom'}.json`;
 
       // Try Blob download
@@ -214,29 +276,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     }
   };
 
-  const [copiedPresetJson, setCopiedPresetJson] = useState(false);
-  const [importStatus, setImportStatus] = useState<{ success: boolean; message: string } | null>(null);
-
-  const presetJsonString = useMemo(() => JSON.stringify(preset, null, 2), [preset]);
-  const presetByteCount = useMemo(() => calculateByteSize(presetJsonString), [presetJsonString]);
-
-  const handleCopyPresetJson = async () => {
-    try {
-      await navigator.clipboard.writeText(presetJsonString);
-      setCopiedPresetJson(true);
-      setTimeout(() => setCopiedPresetJson(false), 2000);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = presetJsonString;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      setCopiedPresetJson(true);
-      setTimeout(() => setCopiedPresetJson(false), 2000);
-    }
-  };
-
   // Import maker preset JSON file
   const handleImportPresetFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -251,7 +290,38 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
         const imported = JSON.parse(event.target?.result as string);
         if (imported.categories && imported.items) {
           onUpdatePreset(imported);
-          setImportStatus({ success: true, message: `Successfully loaded preset "${imported.title || file.name}"!` });
+
+          // Restore character state with selected items, move/scale/pivot transforms, and colors
+          if (imported.characterState?.selections) {
+            onUpdateCharacterState?.(imported.characterState);
+          } else if (imported.defaultCharacterState?.selections) {
+            onUpdateCharacterState?.(imported.defaultCharacterState);
+          } else if (imported.selectedItems || imported.transforms) {
+            const reconstructedSelections: Record<string, any> = {};
+            (imported.categories || []).forEach((cat: PartCategory) => {
+              reconstructedSelections[cat.id] = {
+                itemId: imported.selectedItems?.[cat.id] ?? null,
+                colorId: imported.selectedColors?.[cat.id] ?? (cat.defaultColorId || 'skin-1'),
+                transform: imported.transforms?.[cat.id] || {
+                  x: 0,
+                  y: 0,
+                  scale: 1,
+                  rotation: 0,
+                  spacing: 0,
+                  flipX: false,
+                  pivotX: 0,
+                  pivotY: 0,
+                },
+              };
+            });
+            onUpdateCharacterState?.({
+              selections: reconstructedSelections,
+              backgroundColor: imported.backgroundColor || '#F7D6B3',
+              backgroundPattern: imported.backgroundPattern || 'solid',
+            });
+          }
+
+          setImportStatus({ success: true, message: `Successfully loaded preset "${imported.title || file.name}" with selected items & transforms!` });
         } else {
           setImportStatus({ success: false, message: 'Invalid preset format: missing categories or items.' });
         }
@@ -840,12 +910,13 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               </span>
             </div>
 
-            {/* Export Action Buttons */}
+            {/* Export Action Button */}
             <div className="flex flex-wrap items-center gap-3">
               <button
+                id="btn-download-preset-json"
                 onClick={handleExportPresetJson}
                 disabled={downloadingPresetJson}
-                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition-all disabled:opacity-75 active:scale-95"
+                className="flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition-all disabled:opacity-75 active:scale-95"
               >
                 {downloadingPresetJson ? (
                   <>
@@ -859,51 +930,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                   </>
                 )}
               </button>
-
-              <button
-                onClick={handleCopyPresetJson}
-                className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-xl border border-slate-700 transition-all shadow-md active:scale-95"
-              >
-                {copiedPresetJson ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-400" />
-                    <span className="text-emerald-400">Copied to Clipboard!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    <span>Copy JSON Code</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* JSON Code Inspector */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3 space-y-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-slate-400 font-mono">
-                <span className="flex items-center gap-1.5 text-amber-400 font-bold min-w-0">
-                  <Code className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate max-w-[240px] sm:max-w-md">picrew_maker_preset_{preset.id}.json</span>
-                </span>
-                <span className="shrink-0 text-slate-400 text-[11px] self-start sm:self-auto">
-                  {preset.categories.length} categories • {preset.items.length} items
-                </span>
-              </div>
-              <textarea
-                value={presetJsonString}
-                onChange={(e) => {
-                  try {
-                    const parsed = JSON.parse(e.target.value);
-                    if (parsed.categories && parsed.items) {
-                      onUpdatePreset(parsed);
-                    }
-                  } catch {}
-                }}
-                rows={12}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 focus:outline-none focus:border-amber-500 leading-relaxed resize-y"
-                placeholder="{ categories: [...], items: [...] }"
-                spellCheck={false}
-              />
             </div>
           </div>
 

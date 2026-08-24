@@ -32,6 +32,7 @@ import {
   renderAvatarSvg,
   exportAnimationToWebp,
   exportAnimationToGif,
+  exportAnimationToMp4,
   exportAnimationToSpriteSheet,
   exportAnimationFramesZip,
   getCategoryPalette,
@@ -102,6 +103,15 @@ interface AnimationMakerProps {
   preset: PicrewMakerPreset;
   currentAvatarState: CharacterState;
   onApplyAvatarStateToPlay?: (state: CharacterState) => void;
+  onOpenFinishModal?: (params?: {
+    state?: CharacterState;
+    keyframes?: AnimationKeyframe[];
+    animationMode?: AnimationMode;
+    fps?: number;
+    loop?: boolean;
+    tweenEasing?: TweenEasing;
+    tweenInBetweens?: number;
+  }) => void;
   showCheckeredBg?: boolean;
   hideControls?: boolean;
   isPanMode?: boolean;
@@ -122,6 +132,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   preset,
   currentAvatarState,
   onApplyAvatarStateToPlay,
+  onOpenFinishModal,
   showCheckeredBg = true,
   hideControls = false,
   isPanMode = false,
@@ -235,9 +246,11 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
   const [exportProgressText, setExportProgressText] = useState<string>('');
   const [exportedWebpUrl, setExportedWebpUrl] = useState<string | null>(null);
   const [exportedWebpSize, setExportedWebpSize] = useState<number | null>(null);
+  const [exportedMp4Url, setExportedMp4Url] = useState<string | null>(null);
+  const [exportedMp4Size, setExportedMp4Size] = useState<number | null>(null);
   const [exportedGifUrl, setExportedGifUrl] = useState<string | null>(null);
   const [exportedSpriteUrl, setExportedSpriteUrl] = useState<string | null>(null);
-  const [activeExportTab, setActiveExportTab] = useState<'webp' | 'gif' | 'sprite'>('webp');
+  const [activeExportTab, setActiveExportTab] = useState<'webp' | 'mp4' | 'gif' | 'sprite'>('webp');
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
 
   // Copied transform pose clipboard for quick keyframing
@@ -873,6 +886,43 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
     }
   };
 
+  const handleExportMp4 = async () => {
+    setIsExporting(true);
+    setExportProgressText(
+      animationMode === 'keyframe_tween'
+        ? `Generating smooth tweened frames (${tweenInBetweens}x in-betweens) & encoding MP4 video...`
+        : 'Rendering frames & encoding MP4 video...'
+    );
+    try {
+      const framesToExport =
+        animationMode === 'keyframe_tween'
+          ? generateTweenedKeyframes(keyframes, {
+              inBetweensPerTransition: tweenInBetweens,
+              easing: tweenEasing,
+              loop,
+            })
+          : keyframes;
+
+      const res = await exportAnimationToMp4(preset, framesToExport, {
+        width: 600,
+        height: 600,
+        fps,
+        loopCount: 3,
+      });
+      setExportedMp4Url(res.url);
+      setExportedMp4Size(res.size);
+      setActiveExportTab('mp4');
+      setShowExportModal(true);
+      showToast('MP4 video rendered successfully!');
+    } catch (err: any) {
+      console.error(err);
+      showToast(`Failed to export MP4: ${err.message}`);
+    } finally {
+      setIsExporting(false);
+      setExportProgressText('');
+    }
+  };
+
   const handleExportGif = async () => {
     setIsExporting(true);
     setExportProgressText(
@@ -1326,13 +1376,24 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                       </button>
                     )}
 
-                    {/* Quick Snapshot / Capture Avatar Pose */}
+                    {/* Finish & Save Avatar Creation (Exact same function as Dress Up Camera button) */}
                     <button
-                      onClick={handleCaptureFromAvatar}
-                      className="w-10 h-10 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold flex items-center justify-center shadow-lg shadow-amber-500/30 border-2 border-amber-300 transition-all hover:scale-105 active:scale-95 shrink-0"
-                      title="Capture Avatar Pose as New Frame"
+                      onClick={() =>
+                        onOpenFinishModal?.({
+                          state: currentFrame?.state || currentAvatarState,
+                          keyframes,
+                          animationMode,
+                          fps,
+                          loop,
+                          tweenEasing,
+                          tweenInBetweens,
+                        })
+                      }
+                      className="w-10 h-10 rounded-xl bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 hover:from-pink-600 hover:to-amber-600 text-white font-bold flex items-center justify-center shadow-xl shadow-pink-500/30 border border-pink-300/30 transition-transform active:scale-95 shrink-0"
+                      title="Finish & Save Avatar / Frame"
+                      id="btn-animation-camera-finish"
                     >
-                      <Camera className="w-5 h-5 text-slate-950" />
+                      <Camera className="w-5 h-5 text-white" />
                     </button>
                   </div>
                 </div>
@@ -1675,27 +1736,6 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
             </div>
 
             <div className="flex items-center gap-2 min-w-max px-1 shrink-0 ml-auto">
-              <button
-                id="btn-export-webp"
-                onClick={handleExportWebp}
-                disabled={isExporting}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-bold text-[11px] shadow-sm shadow-cyan-500/20 active:scale-95 transition-all disabled:opacity-50"
-                title="Render and export Animated WebP (32-bit True Color)"
-              >
-                <Film className="w-4 h-4" />
-                <span>Export WEBP</span>
-              </button>
-
-              <button
-                id="btn-export-gif"
-                onClick={handleExportGif}
-                disabled={isExporting}
-                className="flex items-center gap-1 px-2.5 py-2 rounded-lg bg-slate-800/80 text-amber-300 hover:text-amber-200 hover:bg-slate-700/80 font-semibold text-[11px] border border-amber-500/30 active:scale-95 transition-all disabled:opacity-50"
-                title="Render legacy GIF"
-              >
-                <span>GIF</span>
-              </button>
-
               <button
                 id="btn-export-sprite-sheet"
                 onClick={handleExportSpriteSheet}
@@ -2261,8 +2301,35 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Primary Card: Animated WebP */}
-                <div className="p-3.5 rounded-2xl bg-gradient-to-b from-slate-950 to-cyan-950/20 border-2 border-cyan-500/40 flex flex-col justify-between gap-3 shadow-lg shadow-cyan-950/30">
+                {/* Primary Card 1: MP4 Video */}
+                <div className="p-3.5 rounded-2xl bg-gradient-to-b from-slate-950 to-rose-950/20 border-2 border-rose-500/40 flex flex-col justify-between gap-3 shadow-lg shadow-rose-950/30">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Film className="w-4 h-4 text-rose-400" />
+                        <span>MP4 Video (.mp4)</span>
+                      </div>
+                      <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-rose-500 text-white">
+                        H.264 Universal
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 mt-1.5 leading-relaxed">
+                      Exports high-definition MP4 video clip with crisp frame rendering, compatible with TikTok, Instagram, Discord, and video players.
+                    </p>
+                  </div>
+                  <button
+                    id="btn-render-mp4"
+                    onClick={handleExportMp4}
+                    disabled={isExporting}
+                    className="w-full py-2.5 bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-black text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <Film className="w-4 h-4" />
+                    <span>Render & Download MP4</span>
+                  </button>
+                </div>
+
+                {/* Card 2: Animated WebP */}
+                <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3">
                   <div>
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -2270,25 +2337,25 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                         <span>Animated WebP (.webp)</span>
                       </div>
                       <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950">
-                        Best Quality
+                        Web Format
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-300 mt-1.5 leading-relaxed">
-                      Exports 32-bit true color animated WebP with smooth frame interpolation, crisp line art, and compact file size.
+                      Exports 32-bit true color animated WebP with smooth frame interpolation and compact file size.
                     </p>
                   </div>
                   <button
                     id="btn-render-webp"
                     onClick={handleExportWebp}
                     disabled={isExporting}
-                    className="w-full py-2.5 bg-gradient-to-r from-cyan-500 via-teal-400 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                    className="w-full py-2.5 bg-gradient-to-r from-cyan-500 via-teal-400 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <Film className="w-4 h-4" />
                     <span>Render & Download WEBP</span>
                   </button>
                 </div>
 
-                {/* Card 2: Animated GIF */}
+                {/* Card 3: Animated GIF */}
                 <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3">
                   <div>
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -2403,12 +2470,28 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
             </div>
 
             {/* Format switcher tabs if multiple exported */}
-            {(exportedWebpUrl || exportedGifUrl || exportedSpriteUrl) && (
-              <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+            {(exportedMp4Url || exportedWebpUrl || exportedGifUrl || exportedSpriteUrl) && (
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-2 overflow-x-auto">
+                {exportedMp4Url && (
+                  <button
+                    onClick={() => setActiveExportTab('mp4')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
+                      activeExportTab === 'mp4'
+                        ? 'bg-rose-500 text-white shadow-md'
+                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>MP4 Video</span>
+                    <span className="text-[9px] px-1 py-0.2 rounded bg-rose-900 text-rose-200 uppercase font-mono">
+                      H.264
+                    </span>
+                  </button>
+                )}
                 {exportedWebpUrl && (
                   <button
                     onClick={() => setActiveExportTab('webp')}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
                       activeExportTab === 'webp'
                         ? 'bg-cyan-500 text-slate-950 shadow-md'
                         : 'bg-slate-800 text-slate-300 hover:text-white'
@@ -2416,15 +2499,12 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                   >
                     <Film className="w-3.5 h-3.5" />
                     <span>Animated WEBP</span>
-                    <span className="text-[9px] px-1 py-0.2 rounded bg-cyan-900 text-cyan-200 uppercase font-mono">
-                      Recommended
-                    </span>
                   </button>
                 )}
                 {exportedGifUrl && (
                   <button
                     onClick={() => setActiveExportTab('gif')}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
                       activeExportTab === 'gif'
                         ? 'bg-amber-500 text-slate-950 shadow-md'
                         : 'bg-slate-800 text-slate-300 hover:text-white'
@@ -2436,7 +2516,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 {exportedSpriteUrl && (
                   <button
                     onClick={() => setActiveExportTab('sprite')}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
                       activeExportTab === 'sprite'
                         ? 'bg-purple-500 text-slate-950 shadow-md'
                         : 'bg-slate-800 text-slate-300 hover:text-white'
@@ -2446,6 +2526,45 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                     <span>Sprite Sheet</span>
                   </button>
                 )}
+              </div>
+            )}
+
+            {/* MP4 View */}
+            {activeExportTab === 'mp4' && exportedMp4Url && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+                    <span>MP4 Video (H.264):</span>
+                  </h4>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-rose-300 font-bold border border-slate-700">
+                      H.264 MP4
+                    </span>
+                    {exportedMp4Size && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-bold border border-slate-700">
+                        {(exportedMp4Size / 1024).toFixed(1)} KB
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center min-h-64">
+                  <video
+                    src={exportedMp4Url}
+                    controls
+                    autoPlay
+                    loop
+                    playsInline
+                    className="max-h-64 rounded-xl shadow-lg object-contain"
+                  />
+                </div>
+                <a
+                  href={exportedMp4Url}
+                  download="avatar_animation.mp4"
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-black text-xs rounded-xl shadow-lg transition-all active:scale-95"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download .MP4 Video</span>
+                </a>
               </div>
             )}
 

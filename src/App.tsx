@@ -1,5 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { PicrewMakerPreset, CharacterState, SavedCreation, PartTransform, AssetItem, ColorOption, PreviewQuality } from './types';
+import {
+  PicrewMakerPreset,
+  CharacterState,
+  SavedCreation,
+  PartTransform,
+  AssetItem,
+  ColorOption,
+  PreviewQuality,
+  AnimationExportContext,
+  AnimationKeyframe,
+  AnimationMode,
+  TweenEasing,
+} from './types';
 import { DEFAULT_MAKER_PRESET, DEFAULT_COLORS } from './data/defaultPreset';
 import { getCategoryPalette } from './utils/imageUtils';
 import { useCharacterHistory } from './hooks/useCharacterHistory';
@@ -151,6 +163,34 @@ export function App() {
   const [showFinishModal, setShowFinishModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showResetCharacterModal, setShowResetCharacterModal] = useState(false);
+  const [animationExportContext, setAnimationExportContext] = useState<AnimationExportContext | null>(null);
+
+  const handleOpenFinishModal = (animParams?: {
+    state?: CharacterState;
+    keyframes?: AnimationKeyframe[];
+    animationMode?: AnimationMode;
+    fps?: number;
+    loop?: boolean;
+    tweenEasing?: TweenEasing;
+    tweenInBetweens?: number;
+  }) => {
+    if (animParams?.state) {
+      setCharacterState(animParams.state);
+    }
+    if (animParams?.keyframes && animParams.keyframes.length > 0) {
+      setAnimationExportContext({
+        keyframes: animParams.keyframes,
+        animationMode: animParams.animationMode || 'keyframe_tween',
+        fps: animParams.fps || 8,
+        loop: animParams.loop !== false,
+        tweenEasing: animParams.tweenEasing || 'ease_in_out',
+        tweenInBetweens: animParams.tweenInBetweens ?? 4,
+      });
+    } else {
+      setAnimationExportContext(null);
+    }
+    setShowFinishModal(true);
+  };
 
   // Save preset to localStorage when modified
   useEffect(() => {
@@ -696,7 +736,10 @@ export function App() {
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        onOpenFinishModal={() => setShowFinishModal(true)}
+        onOpenFinishModal={() => {
+          setAnimationExportContext(null);
+          setShowFinishModal(true);
+        }}
         onOpenRandomizeModal={() => setShowRandomizeModal(true)}
         savedCount={savedCreations.length}
         isLightMode={isLightMode}
@@ -731,7 +774,10 @@ export function App() {
                   preset={preset}
                   state={characterState}
                   activeCategory={activeCategory}
-                  onOpenFinishModal={() => setShowFinishModal(true)}
+                  onOpenFinishModal={() => {
+                    setAnimationExportContext(null);
+                    setShowFinishModal(true);
+                  }}
                   onOpenRandomizeModal={() => setShowRandomizeModal(true)}
                   onOpenHelpModal={() => setShowHelpModal(true)}
                   onSaveToGallery={handleSaveToGallery}
@@ -896,6 +942,7 @@ export function App() {
               preset={preset}
               currentAvatarState={characterState}
               onApplyAvatarStateToPlay={(state) => setCharacterState(state)}
+              onOpenFinishModal={handleOpenFinishModal}
               showCheckeredBg={showCheckeredBg}
               hideControls={hideControls}
               isPanMode={isPanMode}
@@ -921,6 +968,8 @@ export function App() {
               preset={preset}
               onUpdatePreset={setPreset}
               onResetPresetToDefault={() => setPreset(DEFAULT_MAKER_PRESET)}
+              characterState={characterState}
+              onUpdateCharacterState={setCharacterState}
             />
           </div>
         )}
@@ -953,10 +1002,14 @@ export function App() {
 
       <FinishModal
         isOpen={showFinishModal}
-        onClose={() => setShowFinishModal(false)}
+        onClose={() => {
+          setShowFinishModal(false);
+          setAnimationExportContext(null);
+        }}
         preset={preset}
         state={characterState}
         onSaveToGallery={handleSaveToGallery}
+        animationContext={animationExportContext}
       />
 
       <HelpModal isOpen={showHelpModal} onClose={() => setShowHelpModal(false)} />

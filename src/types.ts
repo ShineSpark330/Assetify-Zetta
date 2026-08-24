@@ -102,6 +102,16 @@ export interface PicrewMakerPreset {
   categories: PartCategory[];
   items: AssetItem[];
   palettes: Record<string, ColorOption[]>; // categoryId -> ColorOption[]
+  // Optional character state, selections, move/scale/pivot transforms, and move multiple configuration
+  characterState?: CharacterState;
+  defaultCharacterState?: CharacterState;
+  selectedItems?: Record<string, string | null>;
+  selectedColors?: Record<string, string>;
+  transforms?: Record<string, PartTransform>;
+  moveMultiple?: {
+    selectedCategoryIds?: string[];
+    categoryTransforms?: Record<string, PartTransform>;
+  };
 }
 
 export type AnimationMode = 'by_frame' | 'keyframe_tween';
@@ -123,4 +133,13 @@ export interface AnimationProject {
   animationMode?: AnimationMode;
   tweenEasing?: TweenEasing;
   keyframes: AnimationKeyframe[];
+}
+
+export interface AnimationExportContext {
+  keyframes: AnimationKeyframe[];
+  animationMode?: AnimationMode;
+  fps?: number;
+  loop?: boolean;
+  tweenEasing?: TweenEasing;
+  tweenInBetweens?: number;
 }
