@@ -1,5 +1,6 @@
-import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption, AnimationKeyframe, PreviewQuality } from '../types';
+import { CharacterState, PicrewMakerPreset, PartSelection, AssetItem, PartCategory, ColorOption, AnimationKeyframe, PreviewQuality, AnimationMode, TweenEasing } from '../types';
 import { DEFAULT_COLORS } from '../data/defaultPreset';
+import { sampleKeyframeSequence } from './tweenUtils';
 import { GifWriter } from 'omggif';
 import JSZip from 'jszip';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
@@ -592,8 +593,19 @@ export function renderAvatarSvg(
     const bgHex = bgColorObj?.hex || backgroundColor || '#F7D6B3';
 
     if (bgHex !== 'transparent') {
+      // 1. Solid full-canvas base background rect
+      bgSvg = `<rect x="0" y="0" width="${canvasWidth}" height="${canvasHeight}" fill="${bgHex}"/>`;
+
+      // 2. Background pattern or image overlay
       if (bgItem?.imageSvg) {
-        const itemSvg = injectColorIntoSvg(bgItem.imageSvg, bgHex);
+        let itemSvg = injectColorIntoSvg(bgItem.imageSvg, bgHex);
+        // Expand standard 600x400 rects to cover full canvas coordinates seamlessly
+        const bgCoverX = -offsetX - 500;
+        const bgCoverY = -offsetY - 500;
+        const bgCoverW = canvasWidth + 1000;
+        const bgCoverH = canvasHeight + 1000;
+        itemSvg = itemSvg.replace(/x="-?100"\s+y="0"\s+width="600"\s+height="400"/g, `x="${bgCoverX}" y="${bgCoverY}" width="${bgCoverW}" height="${bgCoverH}"`);
+
         const transform = bgSelection?.transform || {
           x: 0,
           y: 0,
@@ -603,9 +615,7 @@ export function renderAvatarSvg(
           flipX: false,
         };
         const tf = calculateLayerTransform(transform, 'standard', 'single');
-        bgSvg = `<g transform="translate(${offsetX}, ${offsetY}) ${tf}">${itemSvg}</g>`;
-      } else {
-        bgSvg = `<rect x="0" y="0" width="${canvasWidth}" height="${canvasHeight}" fill="${bgHex}"/>`;
+        bgSvg += `<g transform="translate(${offsetX}, ${offsetY}) ${tf}">${itemSvg}</g>`;
       }
     }
 
@@ -1027,29 +1037,63 @@ export async function exportAnimationToMp4(
     loopCount?: number;
     transparentBg?: boolean;
     bitrate?: number;
+    animationMode?: AnimationMode;
+    tweenEasing?: TweenEasing;
   } = {}
 ): Promise<{ url: string; blob: Blob; size: number; width: number; height: number }> {
   if (!keyframes || keyframes.length === 0) {
     throw new Error('No keyframes provided for MP4 export.');
   }
 
-  let width = options.width || 400;
-  let height = options.height || 400;
+  let width = options.width || 600;
+  let height = options.height || 600;
   if (width % 2 !== 0) width -= 1;
   if (height % 2 !== 0) height -= 1;
 
   const transparentBg = !!options.transparentBg;
   const loopCount = Math.max(1, options.loopCount || 3);
-  const targetFps = options.fps || 30;
+  const targetFps = Math.max(24, Math.min(60, options.fps || 30));
+  const easing = options.tweenEasing || 'ease_in_out';
 
-  // Pre-render all keyframe canvases
-  const frameCanvases: { canvas: HTMLCanvasElement; durationMs: number }[] = [];
-  for (const kf of keyframes) {
-    const cvs = await renderFrameToCanvas(preset, kf.state, width, height, transparentBg);
-    frameCanvases.push({
-      canvas: cvs,
-      durationMs: Math.max(10, kf.durationMs || 100),
-    });
+  // Calculate exact total sequence duration
+  const totalDurationMs = keyframes.reduce(
+    (sum, kf) => sum + Math.max(20, kf.durationMs || 150),
+    0
+  );
+
+  // Exact number of video frames per loop cycle
+  const framesPerLoop = Math.max(1, Math.round((totalDurationMs / 1000) * targetFps));
+  const totalVideoFrames = framesPerLoop * loopCount;
+  const frameDurationMicros = Math.round(1_000_000 / targetFps);
+
+  // Pre-render exactly 1 loop cycle of high-fidelity frames at precise timestamps
+  const loopCanvases: HTMLCanvasElement[] = [];
+
+  for (let i = 0; i < framesPerLoop; i++) {
+    const elapsedMs = (i / framesPerLoop) * totalDurationMs;
+    let sampledState: CharacterState;
+
+    if (keyframes.length === 1) {
+      sampledState = keyframes[0].state;
+    } else if (options.animationMode === 'by_frame') {
+      let acc = 0;
+      let matchedState = keyframes[0].state;
+      for (const kf of keyframes) {
+        const kfDur = Math.max(20, kf.durationMs || 150);
+        if (elapsedMs >= acc && elapsedMs < acc + kfDur) {
+          matchedState = kf.state;
+          break;
+        }
+        acc += kfDur;
+      }
+      sampledState = matchedState;
+    } else {
+      const sample = sampleKeyframeSequence(keyframes, elapsedMs, easing, true);
+      sampledState = sample.state;
+    }
+
+    const cvs = await renderFrameToCanvas(preset, sampledState, width, height, transparentBg);
+    loopCanvases.push(cvs);
   }
 
   // Method 1: WebCodecs VideoEncoder + mp4-muxer
@@ -1075,32 +1119,27 @@ export async function exportAnimationToMp4(
       });
 
       videoEncoder.configure({
-        codec: 'avc1.42001f',
+        codec: 'avc1.42001f', // Main profile level 3.1
         width,
         height,
-        bitrate: options.bitrate || 2_500_000,
+        bitrate: options.bitrate || 4_000_000,
         framerate: targetFps,
       });
 
       let currentTimestampMicros = 0;
 
       for (let loop = 0; loop < loopCount; loop++) {
-        for (let f = 0; f < frameCanvases.length; f++) {
-          const { canvas, durationMs } = frameCanvases[f];
-          const frameDurationMicros = Math.round(durationMs * 1000);
-          const numSubFrames = Math.max(1, Math.round((durationMs / 1000) * targetFps));
-          const subDurationMicros = Math.round(frameDurationMicros / numSubFrames);
+        for (let f = 0; f < framesPerLoop; f++) {
+          const canvas = loopCanvases[f];
+          const isKey = currentTimestampMicros === 0 || (f === 0 && loop % 2 === 0);
+          const videoFrame = new VideoFrame(canvas, {
+            timestamp: currentTimestampMicros,
+            duration: frameDurationMicros,
+          });
 
-          for (let s = 0; s < numSubFrames; s++) {
-            const videoFrame = new VideoFrame(canvas, {
-              timestamp: currentTimestampMicros,
-              duration: subDurationMicros,
-            });
-            const isKey = currentTimestampMicros === 0 || (f === 0 && s === 0);
-            videoEncoder.encode(videoFrame, { keyFrame: isKey });
-            videoFrame.close();
-            currentTimestampMicros += subDurationMicros;
-          }
+          videoEncoder.encode(videoFrame, { keyFrame: isKey });
+          videoFrame.close();
+          currentTimestampMicros += frameDurationMicros;
         }
       }
 
@@ -1135,6 +1174,7 @@ export async function exportAnimationToMp4(
         'video/mp4;codecs=avc1',
         'video/mp4',
         'video/webm;codecs=h264',
+        'video/webm;codecs=vp9',
         'video/webm',
       ];
       const selectedMime = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || '';
@@ -1147,38 +1187,31 @@ export async function exportAnimationToMp4(
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/mp4' });
+        const isWebm = selectedMime.includes('webm');
+        const blob = new Blob(chunks, { type: isWebm ? 'video/webm' : 'video/mp4' });
         const url = URL.createObjectURL(blob);
         resolve({ url, blob, size: blob.size, width, height });
       };
 
       recorder.onerror = (err) => reject(err);
+      recorder.start(100);
 
-      recorder.start(50);
+      let globalFrame = 0;
+      const intervalMs = 1000 / targetFps;
 
-      let loopIdx = 0;
-      let frameIdx = 0;
-
-      const renderNext = () => {
-        if (loopIdx >= loopCount) {
-          recorder.stop();
+      const timer = setInterval(() => {
+        if (globalFrame >= totalVideoFrames) {
+          clearInterval(timer);
+          setTimeout(() => recorder.stop(), 150);
           return;
         }
 
-        const curr = frameCanvases[frameIdx];
+        const loopFrame = globalFrame % framesPerLoop;
+        const curr = loopCanvases[loopFrame];
         pCtx.clearRect(0, 0, width, height);
-        pCtx.drawImage(curr.canvas, 0, 0);
-
-        frameIdx++;
-        if (frameIdx >= frameCanvases.length) {
-          frameIdx = 0;
-          loopIdx++;
-        }
-
-        setTimeout(renderNext, curr.durationMs);
-      };
-
-      renderNext();
+        pCtx.drawImage(curr, 0, 0);
+        globalFrame++;
+      }, intervalMs);
     } catch (err) {
       reject(err);
     }
@@ -1577,12 +1610,7 @@ async function renderFrameToCanvas(
           URL.revokeObjectURL(svgUrl);
           return reject(new Error('Canvas context is null'));
         }
-        if (!transparentBg) {
-          ctx.fillStyle = exportState.backgroundColor || '#FFFFFF';
-          ctx.fillRect(0, 0, width, height);
-        } else {
-          ctx.clearRect(0, 0, width, height);
-        }
+        ctx.clearRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         URL.revokeObjectURL(svgUrl);
         resolve(canvas);
@@ -1692,7 +1720,7 @@ export async function exportAnimationToWebp(
 
   const width = options.width || 400;
   const height = options.height || 400;
-  const quality = options.quality ?? 0.92;
+  const quality = options.quality ?? 0.95;
   const transparentBg = !!options.transparentBg;
 
   const frameDataList: { subchunks: Uint8Array[]; durationMs: number }[] = [];
@@ -1732,7 +1760,7 @@ export async function exportAnimationToWebp(
 
   // VP8X Chunk (10 bytes payload)
   const vp8xPayload = new Uint8Array(10);
-  vp8xPayload[0] = (hasAlpha ? 0x10 : 0x00) | 0x02; // bit 1: ANIM, bit 4: Alpha
+  vp8xPayload[0] = (hasAlpha || transparentBg ? 0x10 : 0x00) | 0x02; // bit 1: ANIM, bit 4: Alpha
   const wMinus1 = width - 1;
   const hMinus1 = height - 1;
   writeUint24LE(vp8xPayload, 4, wMinus1);
@@ -1764,8 +1792,8 @@ export async function exportAnimationToWebp(
     writeUint24LE(anmfPayload, 9, hMinus1);
     // Frame Duration (uint24 LE)
     writeUint24LE(anmfPayload, 12, frame.durationMs);
-    // Frame Flags: bit 1 = 1 (do not blend, overwrite frame area)
-    anmfPayload[15] = 0x02;
+    // Frame Flags: bit 0 = 1 (dispose to background), bit 1 = 1 (do not blend)
+    anmfPayload[15] = (transparentBg ? 0x01 : 0x00) | 0x02;
 
     let offset = 16;
     for (const sc of frame.subchunks) {

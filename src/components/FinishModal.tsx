@@ -48,6 +48,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
   const [exportWidth, setExportWidth] = useState<number>(600);
   const [exportHeight, setExportHeight] = useState<number>(600);
   const [exportScale, setExportScale] = useState(1);
+  const [exportQuality, setExportQuality] = useState<'low' | 'medium' | 'high'>('high');
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [isRendering, setIsRendering] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -151,7 +152,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
       setShowSaveMenu(false);
       setExportingFormat(null);
     }
-  }, [isOpen, transparentBg, exportWidth, exportHeight, exportScale, state, isAnimationMode]);
+  }, [isOpen, transparentBg, exportWidth, exportHeight, exportScale, exportQuality, state, isAnimationMode]);
 
   // Click outside to close Save as menu
   useEffect(() => {
@@ -314,14 +315,19 @@ export const FinishModal: React.FC<FinishModalProps> = ({
 
         let resultUrl = '';
         let fileExt: string = format;
+        const numericQuality = exportQuality === 'high' ? 0.98 : exportQuality === 'medium' ? 0.85 : 0.70;
+        const videoBitrate = exportQuality === 'high' ? 5_000_000 : exportQuality === 'medium' ? 3_000_000 : 1_500_000;
 
         if (format === 'mp4') {
-          const res = await exportAnimationToMp4(preset, framesToExport, {
+          const res = await exportAnimationToMp4(preset, keyframes, {
             width: finalWidth,
             height: finalHeight,
-            fps: fps || 8,
+            fps: 30,
             loopCount: 3,
             transparentBg,
+            bitrate: videoBitrate,
+            animationMode,
+            tweenEasing,
           });
           resultUrl = res.url;
           fileExt = 'mp4';
@@ -330,7 +336,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
             width: finalWidth,
             height: finalHeight,
             transparentBg,
-            quality: 0.92,
+            quality: numericQuality,
           });
           resultUrl = res.url;
           fileExt = 'webp';
@@ -350,6 +356,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
             exportWidth: exportWidth || 600,
             exportHeight: exportHeight || 600,
             exportScale,
+            quality: numericQuality,
           });
           resultUrl = res.url;
           fileExt = res.extension;
@@ -363,12 +370,14 @@ export const FinishModal: React.FC<FinishModalProps> = ({
         a.click();
         document.body.removeChild(a);
       } else {
+        const numericQuality = exportQuality === 'high' ? 0.98 : exportQuality === 'medium' ? 0.85 : 0.70;
         const result = await exportToFormat(preset, state, {
           format,
           transparentBg,
           exportWidth: exportWidth || 600,
           exportHeight: exportHeight || 600,
           exportScale,
+          quality: numericQuality,
         });
 
         const fileName = `${(title || 'picrew_oc').toLowerCase().replace(/\s+/g, '_')}_${result.width}x${result.height}.${result.extension}`;
@@ -697,6 +706,32 @@ export const FinishModal: React.FC<FinishModalProps> = ({
                     }`}
                   >
                     {s}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Quality Option (Low / Medium / High) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-slate-800">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-300">Quality:</span>
+                <span className="text-[10px] text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 capitalize font-mono">
+                  {exportQuality === 'high' ? 'High (Ultra)' : exportQuality === 'medium' ? 'Medium (Balanced)' : 'Low (Compact)'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {(['low', 'medium', 'high'] as const).map((q) => (
+                  <button
+                    key={q}
+                    id={`export-quality-${q}`}
+                    onClick={() => setExportQuality(q)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold capitalize transition-all ${
+                      exportQuality === q
+                        ? 'bg-pink-500 text-white shadow-md shadow-pink-500/25 ring-1 ring-pink-400'
+                        : 'bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700'
+                    }`}
+                  >
+                    {q === 'low' ? 'Low' : q === 'medium' ? 'Medium' : 'High'}
                   </button>
                 ))}
               </div>

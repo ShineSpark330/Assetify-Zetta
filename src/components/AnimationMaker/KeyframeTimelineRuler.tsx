@@ -26,7 +26,7 @@ interface KeyframeTimelineRulerProps {
   isPlaying: boolean;
   loop: boolean;
   fps: number;
-  tweenEasing: TweenEasing;
+  tweenEasing?: TweenEasing;
   categories: PartCategory[];
   activeCategoryId: string;
   onSelectCategory: (catId: string) => void;
@@ -40,7 +40,9 @@ interface KeyframeTimelineRulerProps {
   onJumpNextKeyframe: () => void;
   onJumpToStart: () => void;
   onJumpToEnd: () => void;
-  onChangeEasing: (easing: TweenEasing) => void;
+  onChangeEasing?: (easing: TweenEasing) => void;
+  isMultiLayerMode?: boolean;
+  onToggleMultiLayerMode?: () => void;
 }
 
 export const KeyframeTimelineRuler: React.FC<KeyframeTimelineRulerProps> = ({
@@ -300,24 +302,11 @@ export const KeyframeTimelineRuler: React.FC<KeyframeTimelineRulerProps> = ({
           </button>
         </div>
 
-        {/* Right: Easing & Loop */}
+        {/* Right: Loop Toggle Button */}
         <div className="flex items-center gap-1.5">
-          <select
-            value={tweenEasing}
-            onChange={(e) => onChangeEasing(e.target.value as TweenEasing)}
-            className="bg-slate-900 text-amber-300 font-bold text-[11px] px-2 py-1 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-400 cursor-pointer"
-            title="Tween Interpolation Easing"
-          >
-            <option value="ease_in_out">Ease In-Out</option>
-            <option value="smooth">Smooth Cosine</option>
-            <option value="linear">Linear</option>
-            <option value="elastic">Elastic</option>
-            <option value="bounce">Bounce</option>
-          </select>
-
           <button
             onClick={onToggleLoop}
-            className={`px-2 py-1 rounded-xl text-[10px] font-bold border transition-all ${
+            className={`px-2.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-bold border transition-all shadow-xs active:scale-95 ${
               loop
                 ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
                 : 'bg-slate-900 text-slate-400 border-slate-800'

@@ -123,6 +123,7 @@ export interface AnimationKeyframe {
   name: string;
   durationMs: number; // Frame duration in milliseconds (e.g. 150ms)
   state: CharacterState;
+  easing?: TweenEasing;
 }
 
 export interface AnimationProject {

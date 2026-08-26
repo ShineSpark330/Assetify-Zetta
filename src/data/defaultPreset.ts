@@ -391,12 +391,12 @@ export const DEFAULT_ITEMS: AssetItem[] = [
     name: 'Gingham Grid',
     thumbnailSvg: `<svg viewBox="0 0 100 100" width="100" height="100"><rect width="100" height="100" fill="#F7D6B3"/><path d="M0,0 H100 V20 H0 Z M0,40 H100 V60 H0 Z M0,80 H100 V100 H0 Z" fill="#E8A87C" opacity="0.5"/><path d="M0,0 V100 H20 V0 Z M40,0 V100 H60 V0 Z M80,0 V100 H100 V0 Z" fill="#E8A87C" opacity="0.5"/></svg>`,
     imageSvg: `<g class="bg-layer">
-      <rect x="-100" y="0" width="600" height="400" fill="VAR_COLOR" />
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="VAR_COLOR" />
       <pattern id="gingham" width="40" height="40" patternUnits="userSpaceOnUse">
         <rect width="40" height="20" fill="#000" opacity="0.08"/>
         <rect width="20" height="40" fill="#000" opacity="0.08"/>
       </pattern>
-      <rect x="-100" y="0" width="600" height="400" fill="url(#gingham)"/>
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="url(#gingham)"/>
     </g>`
   },
   {
@@ -405,12 +405,12 @@ export const DEFAULT_ITEMS: AssetItem[] = [
     name: 'Picrew Checker',
     thumbnailSvg: `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#FFF"/><rect width="50" height="50" fill="#E0E0E0"/><rect x="50" y="50" width="50" height="50" fill="#E0E0E0"/></svg>`,
     imageSvg: `<g class="bg-layer">
-      <rect x="-100" y="0" width="600" height="400" fill="VAR_COLOR" />
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="VAR_COLOR" />
       <pattern id="checker" width="40" height="40" patternUnits="userSpaceOnUse">
         <rect width="20" height="20" fill="#FFFFFF" opacity="0.2"/>
         <rect x="20" y="20" width="20" height="20" fill="#FFFFFF" opacity="0.2"/>
       </pattern>
-      <rect x="-100" y="0" width="600" height="400" fill="url(#checker)"/>
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="url(#checker)"/>
     </g>`
   },
   {
@@ -420,13 +420,13 @@ export const DEFAULT_ITEMS: AssetItem[] = [
     thumbnailSvg: `<svg viewBox="0 0 100 100"><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#FFF"/><stop offset="100%" stop-color="#F8BBD0"/></radialGradient><rect width="100" height="100" fill="url(#g)"/></svg>`,
     imageSvg: `<g class="bg-layer">
       <defs>
-        <radialGradient id="softGlow" cx="50%" cy="40%" r="60%">
+        <radialGradient id="softGlow" cx="50%" cy="50%" r="60%">
           <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.8"/>
           <stop offset="100%" stop-color="VAR_COLOR"/>
         </radialGradient>
       </defs>
-      <rect x="-100" y="0" width="600" height="400" fill="VAR_COLOR"/>
-      <rect x="-100" y="0" width="600" height="400" fill="url(#softGlow)"/>
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="VAR_COLOR"/>
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="url(#softGlow)"/>
     </g>`
   },
   {
@@ -435,8 +435,13 @@ export const DEFAULT_ITEMS: AssetItem[] = [
     name: 'Pastel Stars',
     thumbnailSvg: `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#BBDEFB"/><path d="M20 20 L22 25 L27 25 L23 28 L24 33 L20 30 L16 33 L17 28 L13 25 L18 25 Z" fill="#FFF"/></svg>`,
     imageSvg: `<g class="bg-layer">
-      <rect x="-100" y="0" width="600" height="400" fill="VAR_COLOR" />
-      <path d="M50 50 L53 60 L63 60 L55 66 L58 76 L50 70 L42 76 L45 66 L37 60 L47 60 Z M300 80 L303 90 L313 90 L305 96 L308 106 L300 100 L292 106 L295 96 L287 90 L297 90 Z M80 380 L82 387 L89 387 L83 391 L85 398 L80 394 L75 398 L77 391 L71 387 L78 387 Z M320 350 L322 357 L329 357 L323 361 L325 368 L320 364 L315 368 L317 361 L311 357 L318 357 Z" fill="#FFFFFF" opacity="0.6"/>
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="VAR_COLOR" />
+      <pattern id="pastelStars" width="120" height="120" patternUnits="userSpaceOnUse">
+        <path d="M20 20 L22 25 L27 25 L23 28 L24 33 L20 30 L16 33 L17 28 L13 25 L18 25 Z M80 70 L82 75 L87 75 L83 78 L84 83 L80 80 L76 83 L77 78 L71 75 L78 75 Z" fill="#FFFFFF" opacity="0.6"/>
+        <circle cx="35" cy="85" r="2" fill="#FFFFFF" opacity="0.4"/>
+        <circle cx="95" cy="30" r="2.5" fill="#FFFFFF" opacity="0.5"/>
+      </pattern>
+      <rect x="-2000" y="-2000" width="4000" height="4000" fill="url(#pastelStars)"/>
     </g>`
   },
 

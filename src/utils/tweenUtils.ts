@@ -223,11 +223,12 @@ export function sampleKeyframeSequence(
       const nextIndex = i < keyframes.length - 1 ? i + 1 : loop ? 0 : i;
       const nextKf = keyframes[nextIndex];
 
+      const segmentEasing = kf.easing || easing;
       const interpolated = interpolateCharacterState(
         kf.state,
         nextKf.state,
         progress,
-        easing
+        segmentEasing
       );
 
       return {
@@ -277,7 +278,8 @@ export function generateTweenedKeyframes(
 
     for (let step = 0; step < totalSteps; step++) {
       const progress = step / totalSteps;
-      const state = interpolateCharacterState(currentKf.state, nextKf.state, progress, easing);
+      const segmentEasing = currentKf.easing || easing;
+      const state = interpolateCharacterState(currentKf.state, nextKf.state, progress, segmentEasing);
 
       result.push({
         id: `tween-${i}-${step}-${Date.now()}`,

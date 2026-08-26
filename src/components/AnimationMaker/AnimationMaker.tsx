@@ -540,6 +540,17 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
     });
   };
 
+  const handleUpdateFrameEasing = (index: number, newEasing: TweenEasing) => {
+    setKeyframes((prev) => {
+      const copy = [...prev];
+      if (copy[index]) {
+        copy[index] = { ...copy[index], easing: newEasing };
+      }
+      return copy;
+    });
+    setTweenEasing(newEasing);
+  };
+
   const handleAddFrame = () => {
     const newFrame: AnimationKeyframe = {
       id: `kf-${Date.now()}`,
@@ -866,9 +877,9 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
           : keyframes;
 
       const res = await exportAnimationToWebp(preset, framesToExport, {
-        width: 400,
-        height: 400,
-        quality: 0.92,
+        width: 600,
+        height: 600,
+        quality: 0.95,
         transparentBg: false,
         loop: true,
       });
@@ -888,26 +899,15 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
   const handleExportMp4 = async () => {
     setIsExporting(true);
-    setExportProgressText(
-      animationMode === 'keyframe_tween'
-        ? `Generating smooth tweened frames (${tweenInBetweens}x in-betweens) & encoding MP4 video...`
-        : 'Rendering frames & encoding MP4 video...'
-    );
+    setExportProgressText('Rendering high-frame-rate MP4 video animation...');
     try {
-      const framesToExport =
-        animationMode === 'keyframe_tween'
-          ? generateTweenedKeyframes(keyframes, {
-              inBetweensPerTransition: tweenInBetweens,
-              easing: tweenEasing,
-              loop,
-            })
-          : keyframes;
-
-      const res = await exportAnimationToMp4(preset, framesToExport, {
+      const res = await exportAnimationToMp4(preset, keyframes, {
         width: 600,
         height: 600,
-        fps,
+        fps: 30,
         loopCount: 3,
+        animationMode,
+        tweenEasing,
       });
       setExportedMp4Url(res.url);
       setExportedMp4Size(res.size);
@@ -1655,46 +1655,46 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
         {/* Independently Scrollable Workspace Area */}
         <div className="flex-1 min-h-0 overflow-y-auto pt-2.5 p-1 sm:p-2 flex flex-col gap-3 custom-scrollbar overscroll-contain touch-pan-y">
           {/* Common Action Toolbar */}
-          <div className="w-full bg-slate-900/90 backdrop-blur-md p-3 sm:p-4 rounded-xl border border-slate-800 flex items-center justify-between shadow-sm overflow-x-auto no-scrollbar touch-pan-x overscroll-contain scroll-smooth whitespace-nowrap">
-            <div className="flex items-center gap-2 px-1 shrink-0">
+          <div className="w-full bg-slate-900/90 backdrop-blur-md p-2 sm:p-2.5 rounded-xl border border-slate-800 flex items-center justify-between shadow-xs overflow-x-auto no-scrollbar touch-pan-x overscroll-contain scroll-smooth whitespace-nowrap">
+            <div className="flex items-center gap-1.5 px-0.5 shrink-0">
               <button
                 id="btn-capture-avatar-pose"
                 onClick={handleCaptureFromAvatar}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 hover:from-pink-600 hover:via-rose-600 hover:to-amber-600 text-white font-semibold text-[11px] shadow-sm shadow-pink-500/20 active:scale-95 transition-all"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 hover:from-pink-600 hover:via-rose-600 hover:to-amber-600 text-white font-semibold text-[10px] sm:text-[11px] shadow-xs active:scale-95 transition-all"
                 title="Capture currently selected Dress Up avatar items and positions"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-3.5 h-3.5" />
                 <span>Capture Pose</span>
               </button>
 
               <button
                 id="btn-copy-pose"
                 onClick={handleCopyPose}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60 font-semibold text-[11px] active:scale-95 transition-all"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60 font-semibold text-[10px] sm:text-[11px] active:scale-95 transition-all"
                 title="Copy current frame's position and scale values"
               >
-                <Copy className="w-4 h-4" />
-                <span>Copy Pose</span>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
               </button>
 
               <button
                 id="btn-paste-pose"
                 onClick={handlePastePose}
                 disabled={!copiedPose}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60 font-semibold text-[11px] disabled:opacity-40 active:scale-95 transition-all"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700/80 border border-slate-700/60 font-semibold text-[10px] sm:text-[11px] disabled:opacity-40 active:scale-95 transition-all"
                 title="Paste copied pose to this keyframe"
               >
-                <Layers className="w-4 h-4" />
-                <span>Paste Pose</span>
+                <Layers className="w-3.5 h-3.5" />
+                <span>Paste</span>
               </button>
 
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700/60 shadow-inner ml-1">
-                <span className="text-[11px] font-semibold text-slate-300">FPS:</span>
+              <div className="flex items-center gap-1 px-2 py-1 bg-slate-800/80 rounded-lg border border-slate-700/60 shadow-inner ml-0.5">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-slate-300">FPS:</span>
                 <select
                   id="toolbar-fps-selector"
                   value={fps}
                   onChange={(e) => setFps(parseInt(e.target.value))}
-                  className="bg-slate-900 text-cyan-300 text-[11px] font-bold px-1.5 py-1 rounded border border-slate-700/60 focus:outline-none focus:border-cyan-400 cursor-pointer font-sans"
+                  className="bg-slate-900 text-cyan-300 text-[10px] sm:text-[11px] font-bold px-1 py-0.5 rounded border border-slate-700/60 focus:outline-none focus:border-cyan-400 cursor-pointer font-sans"
                   title="Global Animation Framerate"
                 >
                   <option value="2">2 FPS</option>
@@ -1711,11 +1711,10 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
               {/* Preview Quality Selector (Action Toolbar) */}
               <div
                 id="container-preview-quality"
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700/80 rounded-lg border border-slate-700/60 transition-all text-[11px] shadow-inner ml-1"
+                className="flex items-center gap-1 px-2 py-1 bg-slate-800/80 hover:bg-slate-700/80 rounded-lg border border-slate-700/60 transition-all text-[10px] sm:text-[11px] shadow-inner ml-0.5"
                 title={`Preview Quality: ${QUALITY_CONFIG[previewQuality]?.desc || previewQuality}`}
               >
-                <SlidersHorizontal className="w-4 h-4 text-cyan-400 shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-300 hidden md:inline">Quality:</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 <select
                   id="select-preview-quality"
                   value={previewQuality}
@@ -1724,7 +1723,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                     setPreviewQuality(nextQ);
                     showToast(`Preview Quality: ${QUALITY_CONFIG[nextQ]?.shortLabel || nextQ}`);
                   }}
-                  className="bg-slate-900 text-cyan-300 text-[11px] font-bold px-1.5 py-1 rounded border border-slate-700/60 focus:outline-none focus:border-cyan-400 cursor-pointer font-sans"
+                  className="bg-slate-900 text-cyan-300 text-[10px] sm:text-[11px] font-bold px-1 py-0.5 rounded border border-slate-700/60 focus:outline-none focus:border-cyan-400 cursor-pointer font-sans"
                 >
                   <option value="ultra_low">🥔 Ultra Low</option>
                   <option value="lowest">⚡ Lowest</option>
@@ -1735,14 +1734,14 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 min-w-max px-1 shrink-0 ml-auto">
+            <div className="flex items-center gap-1.5 min-w-max px-0.5 shrink-0 ml-auto">
               <button
                 id="btn-export-sprite-sheet"
                 onClick={handleExportSpriteSheet}
                 disabled={isExporting}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 text-cyan-300 hover:text-cyan-200 hover:bg-slate-700/80 font-semibold text-[11px] border border-cyan-500/30 active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800/80 text-cyan-300 hover:text-cyan-200 hover:bg-slate-700/80 font-semibold text-[10px] sm:text-[11px] border border-cyan-500/30 active:scale-95 transition-all disabled:opacity-50"
               >
-                <Grid className="w-4 h-4" />
+                <Grid className="w-3.5 h-3.5" />
                 <span>Sprite</span>
               </button>
 
@@ -1750,27 +1749,27 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                 id="btn-export-zip"
                 onClick={handleExportZip}
                 disabled={isExporting}
-                className="flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all"
+                className="flex items-center justify-center p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all"
                 title="Download all frames in a ZIP package"
               >
-                <FileArchive className="w-4 h-4" />
+                <FileArchive className="w-3.5 h-3.5" />
               </button>
 
               <button
                 id="btn-save-project-json"
                 onClick={handleExportProjectJson}
-                className="flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all"
+                className="flex items-center justify-center p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all"
                 title="Save Animation Project JSON"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-3.5 h-3.5" />
               </button>
 
               <label
                 id="btn-load-project-json"
-                className="flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all cursor-pointer"
+                className="flex items-center justify-center p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white border border-slate-700/60 active:scale-95 transition-all cursor-pointer"
                 title="Load Animation Project JSON"
               >
-                <Upload className="w-4 h-4" />
+                <Upload className="w-3.5 h-3.5" />
                 <input
                   type="file"
                   accept=".json,application/json"
@@ -1783,18 +1782,18 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
           {/* SECTION 1: KEYFRAME TIMELINE */}
           {activeStudioSection === 'timeline' && (
-            <div className="w-full bg-slate-900/90 backdrop-blur-md p-3 sm:p-4 rounded-2xl border border-slate-800 shadow-md flex flex-col gap-3">
+            <div className="w-full bg-slate-900/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-xl border border-slate-800 shadow-md flex flex-col gap-2 sm:gap-2.5">
               {/* Header: Title, Animation Mode Selector, and Add/Duplicate Actions */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-800/80">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-cyan-400" />
-                  <h3 className="text-xs font-extrabold text-white">
-                    Timeline Sequencer ({keyframes.length} Frames)
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1.5 pb-1.5 border-b border-slate-800/80">
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                  <h3 className="text-[11px] sm:text-xs font-extrabold text-white">
+                    Timeline ({keyframes.length} Frames)
                   </h3>
                 </div>
 
                 {/* Animation Mode Selector: By Frame vs Keyframe (Tweening) */}
-                <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 self-stretch sm:self-auto justify-center">
+                <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 self-stretch sm:self-auto justify-center">
                   <button
                     id="btn-mode-by-frame"
                     onClick={() => {
@@ -1802,14 +1801,14 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                       setTweenedState(null);
                       showToast('Switched to By Frame (Flipbook) mode');
                     }}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold transition-all ${
                       animationMode === 'by_frame'
-                        ? 'bg-cyan-500 text-slate-950 shadow-md font-extrabold'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-extrabold'
                         : 'text-slate-400 hover:text-white hover:bg-slate-900'
                     }`}
                     title="Play frame-by-frame with discrete steps (classic flipbook)"
                   >
-                    <Film className="w-3.5 h-3.5" />
+                    <Film className="w-3 h-3" />
                     <span>By Frame</span>
                   </button>
 
@@ -1820,33 +1819,33 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                       setTweenedState(null);
                       showToast('Switched to Keyframe Mode (Tweening)');
                     }}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold transition-all ${
                       animationMode === 'keyframe_tween'
-                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-md font-extrabold'
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-xs font-extrabold'
                         : 'text-slate-400 hover:text-white hover:bg-slate-900'
                     }`}
                     title="Interpolate smoothly between keyframes (tweening)"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Keyframe Mode (Tween)</span>
+                    <Sparkles className="w-3 h-3" />
+                    <span>Tween</span>
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                <div className="flex items-center gap-1 self-end sm:self-auto">
                   <button
                     id="btn-add-frame"
                     onClick={handleAddFrame}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition-all active:scale-95"
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-[10px] sm:text-[11px] font-bold transition-all active:scale-95"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Frame</span>
+                    <Plus className="w-3 h-3" />
+                    <span>Add</span>
                   </button>
                   <button
                     id="btn-duplicate-active-frame"
                     onClick={handleDuplicateFrame}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 transition-all active:scale-95"
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] sm:text-[11px] font-bold border border-slate-700 transition-all active:scale-95"
                   >
-                    <Copy className="w-3.5 h-3.5" />
+                    <Copy className="w-3 h-3" />
                     <span>Duplicate</span>
                   </button>
                 </div>
@@ -1854,7 +1853,7 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
 
               {/* Keyframe Tweening Configuration & Interactive Motion Graphics Workspace */}
               {animationMode === 'keyframe_tween' ? (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2.5 sm:gap-3">
                   {/* The Interactive Keyframe Timeline Ruler Track */}
                   <KeyframeTimelineRuler
                     keyframes={keyframes}
@@ -1881,6 +1880,174 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                     onChangeEasing={(e) => setTweenEasing(e)}
                   />
 
+                  {/* Scrollable Keyframe Strip with Tween Connectors (Positioned below KeyframeTimelineRuler) */}
+                  <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 pt-1 custom-scrollbar w-full">
+                    {keyframes.map((kf, index) => {
+                      const isActive = index === activeFrameIndex;
+                      return (
+                        <React.Fragment key={kf.id || index}>
+                          <div
+                            id={`timeline-keyframe-card-${index}`}
+                            onClick={() => {
+                              setActiveFrameIndex(index);
+                              let acc = 0;
+                              for (let i = 0; i < index; i++) acc += keyframes[i].durationMs || 150;
+                              setTweenElapsedMs(acc);
+                              setTweenedState(null);
+                            }}
+                            className={`shrink-0 w-24 sm:w-28 min-w-[94px] sm:min-w-[110px] rounded-xl p-1.5 sm:p-2 flex flex-col justify-between border cursor-pointer transition-all relative select-none shadow-xs ${
+                              isActive
+                                ? 'bg-cyan-50/95 dark:bg-cyan-950/70 border-cyan-500 dark:border-cyan-400 ring-1.5 ring-cyan-400/50 shadow-md text-slate-900 dark:text-white'
+                                : 'bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800/80 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {/* Header: Index & Controls */}
+                            <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800/80 text-[9px]">
+                              <span
+                                className={`font-black px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] shrink-0 ${
+                                  isActive
+                                    ? 'bg-cyan-500 text-white shadow-xs'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                                }`}
+                              >
+                                #{index + 1}
+                              </span>
+
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMoveFrame(index, 'left');
+                                  }}
+                                  disabled={index === 0}
+                                  className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
+                                  title="Move Left"
+                                >
+                                  <ChevronLeft className="w-3 h-3" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMoveFrame(index, 'right');
+                                  }}
+                                  disabled={index === keyframes.length - 1}
+                                  className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
+                                  title="Move Right"
+                                >
+                                  <ChevronRight className="w-3 h-3" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteFrame(index);
+                                  }}
+                                  className="p-0.5 rounded hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                                  title="Delete Frame"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Thumbnail Preview - Compressed Height */}
+                            <div className="my-1 h-14 sm:h-16 w-full rounded-lg bg-slate-100/90 dark:bg-slate-950 border border-slate-200 dark:border-slate-800/80 overflow-hidden flex items-center justify-center p-0.5 shadow-inner">
+                              <div
+                                className="w-full h-full scale-100 pointer-events-none flex items-center justify-center [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:object-contain"
+                                dangerouslySetInnerHTML={{
+                                  __html: renderAvatarSvg(preset, kf.state, {
+                                    transparentBg: true,
+                                    canvasWidth: 200,
+                                    canvasHeight: 200,
+                                  }),
+                                }}
+                              />
+                            </div>
+
+                            {/* Frame Duration input - Compact */}
+                            <div
+                              className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-800/80 gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span className="text-[8px] sm:text-[9px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                Dur:
+                              </span>
+                              <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                                <input
+                                  type="number"
+                                  step="10"
+                                  min="20"
+                                  max="3000"
+                                  value={kf.durationMs}
+                                  onChange={(e) =>
+                                    handleUpdateDuration(index, parseInt(e.target.value) || 100)
+                                  }
+                                  className="w-8 sm:w-9 bg-transparent text-right text-[9px] sm:text-[10px] font-mono font-bold text-cyan-700 dark:text-cyan-300 focus:outline-none"
+                                />
+                                <span className="text-[8px] text-slate-400 dark:text-slate-500 font-mono">ms</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Visual Connector: Easing Option Selector (Moved from top ruler to between keyframe cards) */}
+                          {index < keyframes.length - 1 && (
+                            <div
+                              className="flex items-center justify-center shrink-0 px-0.5 select-none"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="relative flex items-center bg-amber-500/10 dark:bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 hover:border-amber-400 rounded-lg py-1 px-1.5 transition-all shadow-xs group">
+                                <select
+                                  id={`select-easing-transition-${index}`}
+                                  value={kf.easing || tweenEasing}
+                                  onChange={(e) => {
+                                    const newEasing = e.target.value as TweenEasing;
+                                    handleUpdateFrameEasing(index, newEasing);
+                                  }}
+                                  className="bg-transparent text-amber-700 dark:text-amber-300 font-bold text-[9px] sm:text-[10px] focus:outline-none cursor-pointer pr-3.5 appearance-none text-center font-sans tracking-tight"
+                                  title={`Transition #${index + 1} ➔ #${index + 2} Easing Curve`}
+                                >
+                                  <option value="ease_in_out" className="bg-slate-900 text-amber-300">Ease In-Out</option>
+                                  <option value="smooth" className="bg-slate-900 text-amber-300">Smooth</option>
+                                  <option value="linear" className="bg-slate-900 text-amber-300">Linear</option>
+                                  <option value="elastic" className="bg-slate-900 text-amber-300">Elastic</option>
+                                  <option value="bounce" className="bg-slate-900 text-amber-300">Bounce</option>
+                                </select>
+                                <ChevronRight className="w-2.5 h-2.5 text-amber-500 absolute right-1 pointer-events-none group-hover:translate-x-0.5 transition-transform" />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Loop connector with easing option for last frame if loop is on */}
+                          {index === keyframes.length - 1 && loop && keyframes.length > 1 && (
+                            <div
+                              className="flex items-center justify-center shrink-0 px-0.5 select-none"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="relative flex items-center bg-cyan-500/10 dark:bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 hover:border-cyan-400 rounded-lg py-1 px-1.5 transition-all shadow-xs group">
+                                <select
+                                  id={`select-easing-loop-${index}`}
+                                  value={kf.easing || tweenEasing}
+                                  onChange={(e) => {
+                                    const newEasing = e.target.value as TweenEasing;
+                                    handleUpdateFrameEasing(index, newEasing);
+                                  }}
+                                  className="bg-transparent text-cyan-700 dark:text-cyan-300 font-bold text-[9px] sm:text-[10px] focus:outline-none cursor-pointer pr-3.5 appearance-none text-center font-sans tracking-tight"
+                                  title={`Loop Transition #${keyframes.length} ➔ #1 Easing Curve`}
+                                >
+                                  <option value="ease_in_out" className="bg-slate-900 text-cyan-300">↻ Ease In-Out</option>
+                                  <option value="smooth" className="bg-slate-900 text-cyan-300">↻ Smooth</option>
+                                  <option value="linear" className="bg-slate-900 text-cyan-300">↻ Linear</option>
+                                  <option value="elastic" className="bg-slate-900 text-cyan-300">↻ Elastic</option>
+                                  <option value="bounce" className="bg-slate-900 text-cyan-300">↻ Bounce</option>
+                                </select>
+                                <RotateCcw className="w-2.5 h-2.5 text-cyan-500 absolute right-1 pointer-events-none group-hover:-rotate-45 transition-transform" />
+                              </div>
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+
                   {/* Move & Transform Panel featuring the Rotary Wheel & D-Pad */}
                   <div className="flex flex-col gap-3">
                     <MultiTransformControls
@@ -1893,176 +2060,157 @@ export const AnimationMaker: React.FC<AnimationMakerProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shrink-0">
-                      <Film className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="font-extrabold text-cyan-300">By Frame Mode (Flipbook)</div>
-                      <div className="text-[10px] text-slate-400">
-                        Plays discrete keyframe snapshots sequentially step-by-step.
+                <div className="flex flex-col gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shrink-0">
+                        <Film className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-cyan-300">By Frame Mode (Flipbook)</div>
+                        <div className="text-[10px] text-slate-400">
+                          Plays discrete keyframe snapshots sequentially step-by-step.
+                        </div>
                       </div>
                     </div>
+                    <button
+                      onClick={() => {
+                        setAnimationMode('keyframe_tween');
+                        showToast('Switched to Keyframe Mode (Tweening)');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[10px] font-bold transition-all"
+                    >
+                      Switch to Tweening ✨
+                    </button>
                   </div>
-                  <button
-                    onClick={() => {
-                      setAnimationMode('keyframe_tween');
-                      showToast('Switched to Keyframe Mode (Tweening)');
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[10px] font-bold transition-all"
-                  >
-                    Switch to Tweening ✨
-                  </button>
-                </div>
-              )}
 
-              {/* Scrollable Keyframe Strip with Tween Connectors */}
-              <div className="flex items-center gap-2.5 overflow-x-auto pb-2.5 pt-1.5 custom-scrollbar w-full">
-                {keyframes.map((kf, index) => {
-                  const isActive = index === activeFrameIndex;
-                  const hasNext = index < keyframes.length - 1 || loop;
-                  return (
-                    <React.Fragment key={kf.id || index}>
-                      <div
-                        id={`timeline-keyframe-card-${index}`}
-                        onClick={() => {
-                          setActiveFrameIndex(index);
-                          let acc = 0;
-                          for (let i = 0; i < index; i++) acc += keyframes[i].durationMs || 150;
-                          setTweenElapsedMs(acc);
-                          setTweenedState(null);
-                        }}
-                        className={`shrink-0 w-36 sm:w-40 min-w-[140px] rounded-2xl p-2.5 flex flex-col justify-between border cursor-pointer transition-all relative select-none shadow-sm ${
-                          isActive
-                            ? 'bg-cyan-50/95 dark:bg-cyan-950/60 border-cyan-500 dark:border-cyan-400 ring-2 ring-cyan-400/40 shadow-md text-slate-900 dark:text-white'
-                            : 'bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {/* Header: Index & Controls */}
-                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-slate-800 text-[10px]">
-                          <span
-                            className={`font-black px-2 py-0.5 rounded-md text-[11px] shrink-0 ${
+                  {/* Scrollable Keyframe Strip for By Frame Mode */}
+                  <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 pt-1 custom-scrollbar w-full">
+                    {keyframes.map((kf, index) => {
+                      const isActive = index === activeFrameIndex;
+                      return (
+                        <React.Fragment key={kf.id || index}>
+                          <div
+                            id={`timeline-keyframe-card-${index}`}
+                            onClick={() => {
+                              setActiveFrameIndex(index);
+                              let acc = 0;
+                              for (let i = 0; i < index; i++) acc += keyframes[i].durationMs || 150;
+                              setTweenElapsedMs(acc);
+                              setTweenedState(null);
+                            }}
+                            className={`shrink-0 w-24 sm:w-28 min-w-[94px] sm:min-w-[110px] rounded-xl p-1.5 sm:p-2 flex flex-col justify-between border cursor-pointer transition-all relative select-none shadow-xs ${
                               isActive
-                                ? 'bg-cyan-500 text-white shadow-xs'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                                ? 'bg-cyan-50/95 dark:bg-cyan-950/70 border-cyan-500 dark:border-cyan-400 ring-1.5 ring-cyan-400/50 shadow-md text-slate-900 dark:text-white'
+                                : 'bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800/80 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                             }`}
                           >
-                            #{index + 1}
-                          </span>
-
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleMoveFrame(index, 'left');
-                              }}
-                              disabled={index === 0}
-                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
-                              title="Move Left"
-                            >
-                              <ChevronLeft className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleMoveFrame(index, 'right');
-                              }}
-                              disabled={index === keyframes.length - 1}
-                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
-                              title="Move Right"
-                            >
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteFrame(index);
-                              }}
-                              className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
-                              title="Delete Frame"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Thumbnail Preview */}
-                        <div className="my-2 aspect-square rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 overflow-hidden flex items-center justify-center p-0.5 shadow-inner">
-                          <div
-                            className="w-full h-full scale-100 pointer-events-none"
-                            dangerouslySetInnerHTML={{
-                              __html: renderAvatarSvg(preset, kf.state, {
-                                transparentBg: true,
-                                canvasWidth: 300,
-                                canvasHeight: 300,
-                              }),
-                            }}
-                          />
-                        </div>
-
-                        {/* Frame Duration input - Spacious, No Overlaps */}
-                        <div
-                          className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-slate-800 gap-1.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                            Duration:
-                          </span>
-                          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                            <input
-                              type="number"
-                              step="10"
-                              min="20"
-                              max="3000"
-                              value={kf.durationMs}
-                              onChange={(e) =>
-                                handleUpdateDuration(index, parseInt(e.target.value) || 100)
-                              }
-                              className="w-11 bg-transparent text-right text-[11px] font-mono font-bold text-cyan-700 dark:text-cyan-300 focus:outline-none"
-                            />
-                            <span className="text-[9px] text-slate-400 dark:text-slate-500 font-mono">ms</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Visual Connector: In Tween Mode show interpolation flow */}
-                      {index < keyframes.length - 1 && (
-                        <div className="flex flex-col items-center justify-center shrink-0 px-1 select-none">
-                          {animationMode === 'keyframe_tween' ? (
-                            <div className="flex flex-col items-center gap-0.5">
-                              <div className="h-0.5 w-6 bg-gradient-to-r from-amber-500/40 via-amber-400 to-amber-500/40 rounded" />
-                              <span className="text-[8px] font-bold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/10 px-1.5 py-0.5 rounded-full border border-amber-300 dark:border-amber-500/30 whitespace-nowrap shadow-xs">
-                                〰️ Tween
+                            {/* Header: Index & Controls */}
+                            <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800/80 text-[9px]">
+                              <span
+                                className={`font-black px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] shrink-0 ${
+                                  isActive
+                                    ? 'bg-cyan-500 text-white shadow-xs'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                                }`}
+                              >
+                                #{index + 1}
                               </span>
-                              <ChevronRight className="w-3.5 h-3.5 text-amber-500" />
+
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMoveFrame(index, 'left');
+                                  }}
+                                  disabled={index === 0}
+                                  className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
+                                  title="Move Left"
+                                >
+                                  <ChevronLeft className="w-3 h-3" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMoveFrame(index, 'right');
+                                  }}
+                                  disabled={index === keyframes.length - 1}
+                                  className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 transition-colors"
+                                  title="Move Right"
+                                >
+                                  <ChevronRight className="w-3 h-3" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteFrame(index);
+                                  }}
+                                  className="p-0.5 rounded hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                                  title="Delete Frame"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
                             </div>
-                          ) : (
-                            <div className="flex items-center text-slate-400 dark:text-slate-700">
-                              <ChevronRight className="w-3.5 h-3.5" />
+
+                            {/* Thumbnail Preview - Compressed Height */}
+                            <div className="my-1 h-14 sm:h-16 w-full rounded-lg bg-slate-100/90 dark:bg-slate-950 border border-slate-200 dark:border-slate-800/80 overflow-hidden flex items-center justify-center p-0.5 shadow-inner">
+                              <div
+                                className="w-full h-full scale-100 pointer-events-none flex items-center justify-center [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:object-contain"
+                                dangerouslySetInnerHTML={{
+                                  __html: renderAvatarSvg(preset, kf.state, {
+                                    transparentBg: true,
+                                    canvasWidth: 200,
+                                    canvasHeight: 200,
+                                  }),
+                                }}
+                              />
+                            </div>
+
+                            {/* Frame Duration input - Compact */}
+                            <div
+                              className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-800/80 gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span className="text-[8px] sm:text-[9px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                Dur:
+                              </span>
+                              <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                                <input
+                                  type="number"
+                                  step="10"
+                                  min="20"
+                                  max="3000"
+                                  value={kf.durationMs}
+                                  onChange={(e) =>
+                                    handleUpdateDuration(index, parseInt(e.target.value) || 100)
+                                  }
+                                  className="w-8 sm:w-9 bg-transparent text-right text-[9px] sm:text-[10px] font-mono font-bold text-cyan-700 dark:text-cyan-300 focus:outline-none"
+                                />
+                                <span className="text-[8px] text-slate-400 dark:text-slate-500 font-mono">ms</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Visual Connector */}
+                          {index < keyframes.length - 1 && (
+                            <div className="flex items-center text-slate-400 dark:text-slate-700 px-0.5">
+                              <ChevronRight className="w-3 h-3" />
                             </div>
                           )}
-                        </div>
-                      )}
 
-                      {/* Loop connector badge for last frame if loop is on */}
-                      {index === keyframes.length - 1 && loop && keyframes.length > 1 && (
-                        <div className="flex flex-col items-center justify-center shrink-0 px-1 select-none">
-                          {animationMode === 'keyframe_tween' ? (
-                            <div className="flex flex-col items-center gap-0.5 opacity-90 hover:opacity-100 transition-opacity">
-                              <span className="text-[8px] font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-100 dark:bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-300 dark:border-cyan-500/30 whitespace-nowrap flex items-center gap-1 shadow-xs">
-                                <RotateCcw className="w-2.5 h-2.5" /> ↻ Tween to #1
-                              </span>
+                          {/* Loop connector badge for last frame if loop is on */}
+                          {index === keyframes.length - 1 && loop && keyframes.length > 1 && (
+                            <div className="flex items-center text-slate-400 dark:text-slate-700 px-0.5">
+                              <span className="text-[8px] text-slate-500 dark:text-slate-600 font-mono">↻ Loop</span>
                             </div>
-                          ) : (
-                            <span className="text-[8px] text-slate-500 dark:text-slate-600 font-mono">↻ Loop</span>
                           )}
-                        </div>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
